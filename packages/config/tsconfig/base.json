@@ -1,0 +1,1 @@
+{"$schema":"https://json.schemastore.org/tsconfig","compilerOptions":{"declaration":false,"esModuleInterop":true,"forceConsistentCasingInFileNames":true,"isolatedModules":true,"module":"ESNext","moduleResolution":"Bundler","noFallthroughCasesInSwitch":true,"noUncheckedSideEffectImports":false,"skipLibCheck":true,"strict":true,"target":"ES2022"},"display":"NEXORA base"}

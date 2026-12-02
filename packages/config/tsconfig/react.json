@@ -1,0 +1,1 @@
+{"$schema":"https://json.schemastore.org/tsconfig","compilerOptions":{"jsx":"react-jsx","lib":["ES2022","DOM","DOM.Iterable"],"noEmit":true,"useDefineForClassFields":true},"display":"NEXORA React","extends":"./base.json"}

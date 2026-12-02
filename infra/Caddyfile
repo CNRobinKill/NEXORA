@@ -1,0 +1,9 @@
+# Test-server reverse proxy stub (Phase 1 test site: 5.10.223.220,
+# domain erp.cnrbz.uk — pending Robin's confirmation of the name).
+# The compose stack already serves web on :8080 with /api proxied to the
+# api container by nginx, so Caddy only needs to terminate TLS in front of
+# it when this file is activated on the test server.
+#
+# erp.cnrbz.uk {
+#     reverse_proxy localhost:8080
+# }
