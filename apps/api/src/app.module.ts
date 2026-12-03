@@ -8,10 +8,11 @@ import { AuthModule } from './auth/auth.module';
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
 import { PermissionsGuard } from './auth/permissions.guard';
 import { MasterDataModule } from './master-data/master-data.module';
+import { PurchaseModule } from './purchase/purchase.module';
 import { AuditModule } from './audit/audit.module';
 
 @Module({
-  imports: [DatabaseModule, HealthModule, AuthModule, MasterDataModule, AuditModule],
+  imports: [DatabaseModule, HealthModule, AuthModule, MasterDataModule, PurchaseModule, AuditModule],
   providers: [
     // Design §2: wrap every successful response in { code, data, message }.
     { provide: APP_INTERCEPTOR, useClass: ResponseInterceptor },

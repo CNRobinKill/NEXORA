@@ -1,10 +1,15 @@
 import type {
   ApiResponse,
+  CreatePurchaseOrderRequest,
+  DeliveryWarehouse,
   LoginResponse,
   Paginated,
   PermissionView,
   Product,
+  PurchaseOrder,
+  PurchaseOrderListItem,
   RoleView,
+  Supplier,
   UserView,
 } from '@nexora/shared';
 
@@ -158,6 +163,34 @@ export async function updateUser(
 ): Promise<UserView> {
   return apiFetch<UserView>(`/api/v1/users/${id}`, {
     method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function fetchSuppliers(): Promise<Paginated<Supplier>> {
+  return apiFetch<Paginated<Supplier>>('/api/v1/suppliers?page=1&pageSize=100&status=enabled');
+}
+
+export async function fetchDeliveryWarehouses(): Promise<Paginated<DeliveryWarehouse>> {
+  return apiFetch<Paginated<DeliveryWarehouse>>(
+    '/api/v1/delivery-warehouses?page=1&pageSize=100&status=enabled',
+  );
+}
+
+export async function fetchPurchaseOrders(): Promise<Paginated<PurchaseOrderListItem>> {
+  return apiFetch<Paginated<PurchaseOrderListItem>>('/api/v1/purchase-orders?page=1&pageSize=100');
+}
+
+export async function fetchPurchaseOrder(id: string): Promise<PurchaseOrder> {
+  return apiFetch<PurchaseOrder>(`/api/v1/purchase-orders/${id}`);
+}
+
+export async function createPurchaseOrder(
+  input: CreatePurchaseOrderRequest,
+): Promise<PurchaseOrder> {
+  return apiFetch<PurchaseOrder>('/api/v1/purchase-orders', {
+    method: 'POST',
+    headers: { 'Idempotency-Key': crypto.randomUUID() },
     body: JSON.stringify(input),
   });
 }

@@ -2,7 +2,7 @@ import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { hash, Algorithm } from '@node-rs/argon2';
 import { DatabaseService } from './database.service';
 import { MIGRATIONS } from './migrations';
-import { PERMISSION_SEEDS, ROLE_SEEDS } from './seed';
+import { DELIVERY_WAREHOUSE_SEEDS, PERMISSION_SEEDS, ROLE_SEEDS, SUPPLIER_SEEDS } from './seed';
 
 /**
  * Runs migrations and the idempotent seed at API startup (design §6: the api
@@ -94,7 +94,30 @@ export class MigrationService implements OnModuleInit {
       }
     }
 
+    await this.seedPurchaseMasterData();
     await this.seedAdmin();
+  }
+
+  /**
+   * Purchasing master data (suppliers + delivery warehouses) from the PO
+   * design seeds. Idempotent: keyed on the unique name, existing rows —
+   * including any later edits — are left untouched.
+   */
+  private async seedPurchaseMasterData(): Promise<void> {
+    for (const supplier of SUPPLIER_SEEDS) {
+      await this.db.query(
+        `INSERT INTO suppliers (name, address, contact_name, contact_email, manufacturer_name)
+         VALUES ($1, $2, $3, $4, $5) ON CONFLICT (name) DO NOTHING`,
+        [supplier.name, supplier.address, supplier.contactName, supplier.contactEmail, supplier.manufacturerName],
+      );
+    }
+    for (const warehouse of DELIVERY_WAREHOUSE_SEEDS) {
+      await this.db.query(
+        `INSERT INTO delivery_warehouses (name, address, consignee_company, consignee_name, consignee_phone)
+         VALUES ($1, $2, $3, $4, $5) ON CONFLICT (name) DO NOTHING`,
+        [warehouse.name, warehouse.address, warehouse.consigneeCompany, warehouse.consigneeName, warehouse.consigneePhone],
+      );
+    }
   }
 
   /**

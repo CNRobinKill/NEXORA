@@ -35,6 +35,7 @@ import {
   type HealthStatus,
   type SessionUser,
 } from './api';
+import { PurchaseOrdersPage } from './purchase';
 
 const { Header, Sider, Content } = Layout;
 const { Title, Paragraph, Text } = Typography;
@@ -45,7 +46,7 @@ function has(user: SessionUser | null, code: string): boolean {
 
 export default function App() {
   const [user, setUser] = useState<SessionUser | null>(() => loadSession()?.user ?? null);
-  const [page, setPage] = useState<'home' | 'products' | 'admin'>('home');
+  const [page, setPage] = useState<'home' | 'products' | 'admin' | 'purchase-orders'>('home');
   const [health, setHealth] = useState<HealthStatus | null>(null);
 
   useEffect(() => {
@@ -88,6 +89,15 @@ export default function App() {
   const menuItems = [
     { key: 'home', label: '首页' },
     ...(has(user, 'product:read') ? [{ key: 'products', label: '商品（基础资料）' }] : []),
+    ...(has(user, 'purchase:view') || has(user, 'purchase:create')
+      ? [
+          {
+            key: 'purchase',
+            label: '采购',
+            children: [{ key: 'purchase-orders', label: '采购订单' }],
+          },
+        ]
+      : []),
     ...(has(user, 'user:read') || has(user, 'role:read')
       ? [{ key: 'admin', label: '权限管理' }]
       : []),
@@ -143,6 +153,7 @@ export default function App() {
             </Card>
           )}
           {page === 'products' && <ProductsPage user={user} />}
+          {page === 'purchase-orders' && <PurchaseOrdersPage user={user} />}
           {page === 'admin' && <AdminPage user={user} />}
         </Content>
       </Layout>

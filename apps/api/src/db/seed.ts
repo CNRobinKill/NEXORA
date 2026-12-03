@@ -56,6 +56,48 @@ const PERMISSION_NAMES: Record<string, string> = {
   'dashboard:procurement': '采购监控看板',
 };
 
+/**
+ * Purchasing master-data seeds (PO design 2026-12-04): the supplier and the
+ * delivery warehouse from the real FG-20261024-1 purchase order. Inserted
+ * with ON CONFLICT (name) DO NOTHING by MigrationService, so restarts and
+ * UI-made edits never duplicate or overwrite them.
+ */
+export interface SupplierSeed {
+  name: string;
+  address: string;
+  contactName: string;
+  contactEmail: string;
+  manufacturerName: string;
+}
+
+export const SUPPLIER_SEEDS: SupplierSeed[] = [
+  {
+    name: '珠海宏昌电子材料有限公司',
+    address: '珠海市高栏港经济区石化七路1916号',
+    contactName: '刘相如',
+    contactEmail: 'u712661@gracethw.com',
+    manufacturerName: '宏昌',
+  },
+];
+
+export interface DeliveryWarehouseSeed {
+  name: string;
+  address: string;
+  consigneeCompany: string;
+  consigneeName: string;
+  consigneePhone: string;
+}
+
+export const DELIVERY_WAREHOUSE_SEEDS: DeliveryWarehouseSeed[] = [
+  {
+    name: '龙南仓库',
+    address: '江西省赣州市龙南市赣州电子信息产业科技城5G智能科技园16号厂房',
+    consigneeCompany: '江西纵胜新材料股份有限公司',
+    consigneeName: '龚俊辉',
+    consigneePhone: '15002017180',
+  },
+];
+
 export interface PermissionSeed {
   code: string;
   name: string;
