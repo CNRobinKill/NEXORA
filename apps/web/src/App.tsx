@@ -1,95 +1,544 @@
-import { useEffect, useState } from 'react';
-import { Alert, Button, Card, Form, Input, Layout, Tag, Typography, message } from 'antd';
-import { fetchHealth, type HealthStatus } from './api';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Alert,
+  Button,
+  Card,
+  Checkbox,
+  Form,
+  Input,
+  Layout,
+  Menu,
+  Modal,
+  Select,
+  Space,
+  Table,
+  Tag,
+  Typography,
+  message,
+} from 'antd';
+import type { Product, RoleView, UserView } from '@nexora/shared';
+import {
+  changePassword,
+  clearSession,
+  createProduct,
+  createUser,
+  fetchHealth,
+  fetchPermissions,
+  fetchProducts,
+  fetchRoles,
+  fetchUsers,
+  loadSession,
+  login,
+  logout,
+  updateRolePermissions,
+  updateUser,
+  type HealthStatus,
+  type SessionUser,
+} from './api';
 
-const { Header, Content } = Layout;
+const { Header, Sider, Content } = Layout;
 const { Title, Paragraph, Text } = Typography;
 
-type HealthState =
-  | { kind: 'loading' }
-  | { kind: 'ok'; data: HealthStatus }
-  | { kind: 'error'; error: string };
+function has(user: SessionUser | null, code: string): boolean {
+  return !!user && user.permissions.includes(code);
+}
 
-/**
- * Skeleton shell: a login placeholder page (auth is NOT implemented yet)
- * plus a live panel showing the result of calling GET /api/v1/health,
- * which proves the web -> api wiring end to end.
- */
 export default function App() {
-  const [health, setHealth] = useState<HealthState>({ kind: 'loading' });
+  const [user, setUser] = useState<SessionUser | null>(() => loadSession()?.user ?? null);
+  const [page, setPage] = useState<'home' | 'products' | 'admin'>('home');
+  const [health, setHealth] = useState<HealthStatus | null>(null);
 
   useEffect(() => {
-    const controller = new AbortController();
-    fetchHealth(controller.signal)
-      .then((data) => setHealth({ kind: 'ok', data }))
-      .catch((err: unknown) => {
-        if (controller.signal.aborted) return;
-        setHealth({ kind: 'error', error: err instanceof Error ? err.message : String(err) });
-      });
-    return () => controller.abort();
+    fetchHealth()
+      .then(setHealth)
+      .catch(() => setHealth(null));
   }, []);
 
-  const onLoginPlaceholder = () => {
-    void message.info('登录尚未实现：这是骨架占位页，RBAC 模块将在一期第一个模块中落地。');
+  const onLogout = async () => {
+    await logout();
+    setUser(null);
+    setPage('home');
   };
+
+  if (!user) {
+    return (
+      <LoginPage
+        health={health}
+        onLoggedIn={(u) => {
+          setUser(u);
+          setPage('home');
+        }}
+      />
+    );
+  }
+
+  if (user.mustChangePassword) {
+    return (
+      <ChangePasswordPage
+        username={user.username}
+        onChanged={() => {
+          clearSession();
+          setUser(null);
+        }}
+        onLogout={onLogout}
+      />
+    );
+  }
+
+  const menuItems = [
+    { key: 'home', label: '首页' },
+    ...(has(user, 'product:read') ? [{ key: 'products', label: '商品（基础资料）' }] : []),
+    ...(has(user, 'user:read') || has(user, 'role:read')
+      ? [{ key: 'admin', label: '权限管理' }]
+      : []),
+  ];
 
   return (
     <Layout style={{ minHeight: '100vh' }}>
-      <Header style={{ display: 'flex', alignItems: 'center' }}>
+      <Header style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
         <Text style={{ color: '#fff', fontSize: 18, fontWeight: 600 }}>NEXORA</Text>
-        <Tag color="gold" style={{ marginLeft: 12 }}>
-          一期 · Web 骨架
-        </Tag>
+        <Tag color="gold">一期 · 模块 1 已上线</Tag>
+        <span style={{ flex: 1 }} />
+        <Text style={{ color: '#fff' }}>
+          {user.displayName}（{user.username}）
+        </Text>
+        {user.roles.map((r) => (
+          <Tag key={r} color="blue">
+            {r}
+          </Tag>
+        ))}
+        <Button size="small" onClick={onLogout}>
+          退出登录
+        </Button>
       </Header>
-      <Content style={{ padding: 24, display: 'flex', gap: 24, flexWrap: 'wrap' }}>
-        <Card style={{ width: 380, alignSelf: 'flex-start' }}>
+      <Layout>
+        <Sider theme="light" width={200}>
+          <Menu
+            mode="inline"
+            selectedKeys={[page]}
+            items={menuItems}
+            onClick={(e) => setPage(e.key as typeof page)}
+          />
+        </Sider>
+        <Content style={{ padding: 24 }}>
+          {page === 'home' && (
+            <Card title="工作台">
+              <Paragraph>
+                登录与权限（RBAC）模块已就绪。左侧菜单按你拥有的权限码显示；
+                真正的拦截在后端执行，前端隐藏只是体验。
+              </Paragraph>
+              <Paragraph type="secondary">
+                API 状态：
+                {health ? (
+                  <Text code>
+                    {health.service} v{health.version} · {health.status}
+                  </Text>
+                ) : (
+                  <Text type="danger">未连通</Text>
+                )}
+              </Paragraph>
+              <Paragraph type="secondary" style={{ marginBottom: 0 }}>
+                我的权限码（{user.permissions.length}）：{user.permissions.join('、') || '无'}
+              </Paragraph>
+            </Card>
+          )}
+          {page === 'products' && <ProductsPage user={user} />}
+          {page === 'admin' && <AdminPage user={user} />}
+        </Content>
+      </Layout>
+    </Layout>
+  );
+}
+
+function LoginPage({
+  health,
+  onLoggedIn,
+}: {
+  health: HealthStatus | null;
+  onLoggedIn: (user: SessionUser) => void;
+}) {
+  const [submitting, setSubmitting] = useState(false);
+  const onFinish = async (values: { username: string; password: string }) => {
+    setSubmitting(true);
+    try {
+      const data = await login(values.username, values.password);
+      void message.success('登录成功');
+      onLoggedIn(data.user);
+    } catch (err) {
+      void message.error(err instanceof Error ? err.message : '登录失败');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+  return (
+    <Layout style={{ minHeight: '100vh' }}>
+      <Content
+        style={{ display: 'flex', justifyContent: 'center', alignItems: 'flex-start', padding: 48 }}
+      >
+        <Card style={{ width: 380 }}>
           <Title level={3} style={{ marginTop: 0 }}>
-            登录
+            NEXORA 登录
           </Title>
-          <Paragraph type="secondary">
-            占位页面：账号、JWT 与权限校验将在「登录与权限（RBAC）」模块中实现。
-          </Paragraph>
-          <Form layout="vertical" onFinish={onLoginPlaceholder}>
-            <Form.Item label="用户名" name="username">
+          <Form layout="vertical" onFinish={onFinish}>
+            <Form.Item label="用户名" name="username" rules={[{ required: true }]}>
               <Input placeholder="admin" autoComplete="username" />
             </Form.Item>
-            <Form.Item label="密码" name="password">
+            <Form.Item label="密码" name="password" rules={[{ required: true }]}>
               <Input.Password placeholder="••••••••" autoComplete="current-password" />
             </Form.Item>
-            <Button type="primary" htmlType="submit" block>
-              登录（未实现）
+            <Button type="primary" htmlType="submit" block loading={submitting}>
+              登录
             </Button>
           </Form>
-        </Card>
-
-        <Card title="API 健康检查" style={{ width: 420, alignSelf: 'flex-start' }}>
-          {health.kind === 'loading' && <Text type="secondary">正在调用 /api/v1/health …</Text>}
-          {health.kind === 'ok' && (
-            <>
-              <Alert type="success" showIcon message="API 已连通" style={{ marginBottom: 12 }} />
-              <Paragraph style={{ marginBottom: 4 }}>
-                服务：<Text code>{health.data.service}</Text> 版本：{' '}
-                <Text code>{health.data.version}</Text>
-              </Paragraph>
-              <Paragraph style={{ marginBottom: 4 }}>
-                状态：<Text code>{health.data.status}</Text> 运行时长：{' '}
-                <Text code>{health.data.uptimeSeconds}s</Text>
-              </Paragraph>
-              <Paragraph style={{ marginBottom: 0 }}>
-                时间：<Text code>{health.data.timestamp}</Text>
-              </Paragraph>
-            </>
-          )}
-          {health.kind === 'error' && (
-            <Alert
-              type="error"
-              showIcon
-              message="API 未连通"
-              description={`调用 /api/v1/health 失败：${health.error}。请确认 api 已启动（本地开发见仓库 README）。`}
-            />
-          )}
+          <Paragraph type="secondary" style={{ marginTop: 16, marginBottom: 0 }}>
+            API 状态：{health ? <Text code>{health.status}</Text> : <Text type="danger">未连通</Text>}
+          </Paragraph>
         </Card>
       </Content>
     </Layout>
+  );
+}
+
+function ChangePasswordPage({
+  username,
+  onChanged,
+  onLogout,
+}: {
+  username: string;
+  onChanged: () => void;
+  onLogout: () => void;
+}) {
+  const [submitting, setSubmitting] = useState(false);
+  const onFinish = async (values: { currentPassword: string; newPassword: string }) => {
+    setSubmitting(true);
+    try {
+      await changePassword(values.currentPassword, values.newPassword);
+      void message.success('密码已修改，请用新密码重新登录');
+      onChanged();
+    } catch (err) {
+      void message.error(err instanceof Error ? err.message : '修改失败');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+  return (
+    <Layout style={{ minHeight: '100vh' }}>
+      <Content
+        style={{ display: 'flex', justifyContent: 'center', alignItems: 'flex-start', padding: 48 }}
+      >
+        <Card style={{ width: 400 }}>
+          <Title level={3} style={{ marginTop: 0 }}>
+            首次登录：修改密码
+          </Title>
+          <Alert
+            type="info"
+            showIcon
+            style={{ marginBottom: 16 }}
+            message={`账号 ${username} 正在使用初始密码，必须先修改密码才能进入系统。`}
+          />
+          <Form layout="vertical" onFinish={onFinish}>
+            <Form.Item label="当前（初始）密码" name="currentPassword" rules={[{ required: true }]}>
+              <Input.Password autoComplete="current-password" />
+            </Form.Item>
+            <Form.Item
+              label="新密码（至少 8 位）"
+              name="newPassword"
+              rules={[{ required: true, min: 8 }]}
+            >
+              <Input.Password autoComplete="new-password" />
+            </Form.Item>
+            <Space>
+              <Button type="primary" htmlType="submit" loading={submitting}>
+                修改密码
+              </Button>
+              <Button onClick={onLogout}>退出登录</Button>
+            </Space>
+          </Form>
+        </Card>
+      </Content>
+    </Layout>
+  );
+}
+
+function ProductsPage({ user }: { user: SessionUser }) {
+  const [rows, setRows] = useState<Product[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [open, setOpen] = useState(false);
+
+  const reload = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await fetchProducts();
+      setRows(data.list);
+    } catch (err) {
+      void message.error(err instanceof Error ? err.message : '加载失败');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  const onCreate = async (values: { sku: string; name: string; unit: string; spec?: string }) => {
+    try {
+      await createProduct(values);
+      void message.success('商品已创建');
+      setOpen(false);
+      await reload();
+    } catch (err) {
+      void message.error(err instanceof Error ? err.message : '创建失败');
+    }
+  };
+
+  return (
+    <Card
+      title="商品（基础资料 · 最小版）"
+      extra={
+        has(user, 'product:create') ? (
+          <Button type="primary" onClick={() => setOpen(true)}>
+            新建商品
+          </Button>
+        ) : undefined
+      }
+    >
+      <Table
+        rowKey="id"
+        loading={loading}
+        dataSource={rows}
+        columns={[
+          { title: 'SKU', dataIndex: 'sku' },
+          { title: '名称', dataIndex: 'name' },
+          { title: '规格', dataIndex: 'spec', render: (v: string | null) => v ?? '—' },
+          { title: '单位', dataIndex: 'unit' },
+          {
+            title: '状态',
+            dataIndex: 'status',
+            render: (v: string) => (
+              <Tag color={v === 'enabled' ? 'green' : 'red'}>
+                {v === 'enabled' ? '启用' : '停用'}
+              </Tag>
+            ),
+          },
+        ]}
+      />
+      <Modal title="新建商品" open={open} footer={null} onCancel={() => setOpen(false)}>
+        <Form layout="vertical" onFinish={onCreate}>
+          <Form.Item label="SKU" name="sku" rules={[{ required: true }]}>
+            <Input placeholder="如 CCL-001" />
+          </Form.Item>
+          <Form.Item label="名称" name="name" rules={[{ required: true }]}>
+            <Input placeholder="商品名称" />
+          </Form.Item>
+          <Form.Item label="规格" name="spec">
+            <Input placeholder="可选" />
+          </Form.Item>
+          <Form.Item label="单位" name="unit" rules={[{ required: true }]}>
+            <Input placeholder="如 张 / kg / 卷" />
+          </Form.Item>
+          <Button type="primary" htmlType="submit" block>
+            创建
+          </Button>
+        </Form>
+      </Modal>
+    </Card>
+  );
+}
+
+function AdminPage({ user }: { user: SessionUser }) {
+  const [users, setUsers] = useState<UserView[]>([]);
+  const [roles, setRoles] = useState<RoleView[]>([]);
+  const [permissions, setPermissions] = useState<{ code: string; name: string; module: string }[]>(
+    [],
+  );
+  const [loading, setLoading] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [permRole, setPermRole] = useState<RoleView | null>(null);
+  const [permSelection, setPermSelection] = useState<string[]>([]);
+
+  const reload = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [u, r, p] = await Promise.all([fetchUsers(), fetchRoles(), fetchPermissions()]);
+      setUsers(u.list);
+      setRoles(r);
+      setPermissions(p);
+    } catch (err) {
+      void message.error(err instanceof Error ? err.message : '加载失败');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  const permissionOptions = useMemo(
+    () => permissions.map((p) => ({ label: `${p.name}（${p.code}）`, value: p.code })),
+    [permissions],
+  );
+
+  const toggleStatus = async (record: UserView) => {
+    try {
+      await updateUser(record.id, {
+        status: record.status === 'enabled' ? 'disabled' : 'enabled',
+      });
+      void message.success('已更新');
+      await reload();
+    } catch (err) {
+      void message.error(err instanceof Error ? err.message : '更新失败');
+    }
+  };
+
+  const onCreateUser = async (values: {
+    username: string;
+    displayName: string;
+    password: string
+    roleCodes: string[];
+  }) => {
+    try {
+      await createUser(values);
+      void message.success('用户已创建（首次登录需改密）');
+      setCreateOpen(false);
+      await reload();
+    } catch (err) {
+      void message.error(err instanceof Error ? err.message : '创建失败');
+    }
+  };
+
+  const onSavePermissions = async () => {
+    if (!permRole) return;
+    try {
+      await updateRolePermissions(permRole.id, permSelection);
+      void message.success('角色权限已更新');
+      setPermRole(null);
+      await reload();
+    } catch (err) {
+      void message.error(err instanceof Error ? err.message : '更新失败');
+    }
+  };
+
+  return (
+    <Space direction="vertical" size={16} style={{ width: '100%' }}>
+      <Card
+        title="用户"
+        extra={
+          has(user, 'user:create') ? (
+            <Button type="primary" onClick={() => setCreateOpen(true)}>
+              新建用户
+            </Button>
+          ) : undefined
+        }
+      >
+        <Table
+          rowKey="id"
+          loading={loading}
+          dataSource={users}
+          columns={[
+            { title: '用户名', dataIndex: 'username' },
+            { title: '姓名', dataIndex: 'displayName' },
+            {
+              title: '角色',
+              dataIndex: 'roles',
+              render: (v: string[]) => v.map((r) => <Tag key={r}>{r}</Tag>),
+            },
+            {
+              title: '状态',
+              dataIndex: 'status',
+              render: (v: string) => (
+                <Tag color={v === 'enabled' ? 'green' : 'red'}>
+                  {v === 'enabled' ? '启用' : '停用'}
+                </Tag>
+              ),
+            },
+            {
+              title: '操作',
+              render: (_: unknown, record: UserView) =>
+                has(user, 'user:update') ? (
+                  <Button
+                    size="small"
+                    danger={record.status === 'enabled'}
+                    onClick={() => void toggleStatus(record)}
+                  >
+                    {record.status === 'enabled' ? '停用' : '启用'}
+                  </Button>
+                ) : null,
+            },
+          ]}
+        />
+      </Card>
+
+      <Card title="角色与权限分配">
+        <Table
+          rowKey="id"
+          loading={loading}
+          dataSource={roles}
+          columns={[
+            { title: '角色码', dataIndex: 'code' },
+            { title: '名称', dataIndex: 'name' },
+            { title: '说明', dataIndex: 'description', render: (v: string | null) => v ?? '—' },
+            {
+              title: '权限数',
+              render: (_: unknown, record: RoleView) => record.permissions.length,
+            },
+            {
+              title: '操作',
+              render: (_: unknown, record: RoleView) =>
+                has(user, 'role:update') ? (
+                  <Button
+                    size="small"
+                    onClick={() => {
+                      setPermRole(record);
+                      setPermSelection(record.permissions);
+                    }}
+                  >
+                    分配权限
+                  </Button>
+                ) : null,
+            },
+          ]}
+        />
+      </Card>
+
+      <Modal title="新建用户" open={createOpen} footer={null} onCancel={() => setCreateOpen(false)}>
+        <Form layout="vertical" onFinish={onCreateUser}>
+          <Form.Item label="用户名" name="username" rules={[{ required: true, min: 3 }]}>
+            <Input />
+          </Form.Item>
+          <Form.Item label="姓名" name="displayName" rules={[{ required: true }]}>
+            <Input />
+          </Form.Item>
+          <Form.Item label="初始密码（至少 8 位）" name="password" rules={[{ required: true, min: 8 }]}>
+            <Input.Password />
+          </Form.Item>
+          <Form.Item label="角色" name="roleCodes" rules={[{ required: true }]}>
+            <Select
+              mode="multiple"
+              options={roles.map((r) => ({ label: `${r.name}（${r.code}）`, value: r.code }))}
+            />
+          </Form.Item>
+          <Button type="primary" htmlType="submit" block>
+            创建
+          </Button>
+        </Form>
+      </Modal>
+
+      <Modal
+        title={permRole ? `分配权限：${permRole.name}（${permRole.code}）` : ''}
+        open={!!permRole}
+        onCancel={() => setPermRole(null)}
+        onOk={() => void onSavePermissions()}
+        width={720}
+      >
+        <Checkbox.Group
+          options={permissionOptions}
+          value={permSelection}
+          onChange={(values) => setPermSelection(values as string[])}
+          style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}
+        />
+      </Modal>
+    </Space>
   );
 }

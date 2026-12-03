@@ -82,15 +82,37 @@ pnpm dev:api          # http://localhost:3000/api/v1/health
 pnpm dev:web          # http://localhost:5173 (proxies /api to :3000)
 ```
 
-The skeleton's web app shows a login placeholder page (not yet functional)
-and displays the live result of calling the API health endpoint.
+For Docker runs, put the real secrets in `infra/.env` (untracked): at minimum
+`POSTGRES_PASSWORD`, `JWT_ACCESS_SECRET`, and `SEED_ADMIN_PASSWORD` (used
+only by the first seed run on a fresh database to create the initial admin;
+the admin must change that password on first login).
 
 ## Status
 
-Initial skeleton only: workspace wiring, health endpoint, unified response
-wrapper, and stub module folders for `auth` (RBAC) and `master-data`.
-No real business logic, authentication, or database access is implemented
-yet. Phase 1 acceptance (public link opens → initial admin can log in → a
-product can be created and listed → a permission-less account is rejected by
-the backend) is the target of the first real module work, not of this
-skeleton.
+**Module 1 (login & RBAC) is implemented and verified** (2026-12-03):
+
+- PostgreSQL layer with SQL migrations + idempotent seed, applied at API
+  startup: `users`, `roles`, `permissions`, `user_roles`, `role_permissions`,
+  `audit_logs`, `refresh_tokens`, the reserved `approvals` table, and a
+  minimal `products` table for the acceptance write path.
+- Login with argon2id password hashes; short-lived JWT access tokens and
+  rotating refresh tokens in an httpOnly cookie; first login forces a
+  password change; disabling a user takes effect immediately (per-request
+  re-check + refresh-token revocation).
+- Global RBAC guards check permission codes on every route (backend is
+  authoritative; the frontend only hides UI). All permission codes from the
+  shared package are seeded, including the step-1 flow codes
+  (`material:*`, `bom:*`, `workorder:*`, `picking:*`, `stock:*`,
+  `purchase:view/receive`, `dashboard:procurement`) with `purchase:create`
+  and `purchase:approve` kept separate.
+- Web app: real login page, forced password-change page, a minimal products
+  page (list/create), and a permission management page (users, roles,
+  permission assignment).
+- Phase 1 acceptance verified on the test server: page opens → initial
+  admin logs in → a product is created, stored and listed → an account
+  without permissions is rejected by the backend (403), and once disabled
+  its token and login are rejected (401).
+
+Next: module 2 (master data) fields follow the real material attributes
+from the business side; no business tables beyond the minimal products
+table are designed yet.

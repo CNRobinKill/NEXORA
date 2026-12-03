@@ -38,7 +38,28 @@ export const PERMISSIONS = {
   FINANCE_READ: 'finance:read',
   FINANCE_CREATE: 'finance:create',
   FINANCE_APPROVE: 'finance:approve',
+  // Step-1 business flow (BOM → work order → picking), added in module 1 from
+  // the step-1 flow draft v3 "权限设计": one code per action, never per person.
+  MATERIAL_VIEW: 'material:view',
+  MATERIAL_MANAGE: 'material:manage',
+  BOM_VIEW: 'bom:view',
+  BOM_MANAGE: 'bom:manage',
+  WORKORDER_CREATE: 'workorder:create',
+  WORKORDER_EDIT: 'workorder:edit',
+  WORKORDER_CANCEL: 'workorder:cancel',
+  PICKING_MODIFY_QTY: 'picking:modify-qty',
+  PICKING_UPLOAD_SIGNED: 'picking:upload-signed',
+  PICKING_CONFIRM: 'picking:confirm',
+  STOCK_VIEW: 'stock:view',
+  STOCK_ADJUST: 'stock:adjust',
+  STOCK_SCRAP: 'stock:scrap',
+  PURCHASE_VIEW: 'purchase:view',
+  PURCHASE_RECEIVE: 'purchase:receive',
+  DASHBOARD_PROCUREMENT: 'dashboard:procurement',
 } as const;
+
+/** Every seeded permission code, in declaration order. */
+export const ALL_PERMISSION_CODES: PermissionCode[] = Object.values(PERMISSIONS);
 
 export type PermissionCode = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
 
