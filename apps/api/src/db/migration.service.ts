@@ -1,8 +1,18 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { hash, Algorithm } from '@node-rs/argon2';
+import { normalizeOptionName } from '@nexora/shared';
 import { DatabaseService } from './database.service';
 import { MIGRATIONS } from './migrations';
-import { DELIVERY_WAREHOUSE_SEEDS, PERMISSION_SEEDS, ROLE_SEEDS, SUPPLIER_SEEDS } from './seed';
+import {
+  ARCHIVE_TYPE_SEEDS,
+  DELIVERY_WAREHOUSE_SEEDS,
+  DICTIONARY_OPTION_SEEDS,
+  DICTIONARY_TYPE_SEEDS,
+  PERMISSION_SEEDS,
+  PURCHASE_ROLE_NEW_CODES_GRANT,
+  ROLE_SEEDS,
+  SUPPLIER_SEEDS,
+} from './seed';
 
 /**
  * Runs migrations and the idempotent seed at API startup (design §6: the api
@@ -95,7 +105,88 @@ export class MigrationService implements OnModuleInit {
     }
 
     await this.seedPurchaseMasterData();
+    await this.seedDictionaries();
+    await this.syncAdminRolePermissions();
+    await this.applyOneTimeRoleGrants();
     await this.seedAdmin();
+  }
+
+  /**
+   * Dictionary + archive-category seeds (design 2026-12-04 §2). Types are
+   * upserted on descriptive fields only — `allow_inline_create` is an
+   * admin-owned switch and is never reset by a restart. Options insert
+   * only; edits/disables made in the maintenance UI survive.
+   */
+  private async seedDictionaries(): Promise<void> {
+    for (const type of DICTIONARY_TYPE_SEEDS) {
+      await this.db.query(
+        `INSERT INTO dictionary_types (code, name, create_permission, sort_order)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name,
+           create_permission = EXCLUDED.create_permission, sort_order = EXCLUDED.sort_order,
+           updated_at = now()`,
+        [type.code, type.name, type.createPermission, type.sortOrder],
+      );
+      const options = DICTIONARY_OPTION_SEEDS[type.code] ?? [];
+      for (const [index, label] of options.entries()) {
+        await this.db.query(
+          `INSERT INTO dictionary_options (type_code, label, normalized_label, sort_order)
+           VALUES ($1, $2, $3, $4) ON CONFLICT (type_code, normalized_label) DO NOTHING`,
+          [type.code, label, normalizeOptionName(label), index + 1],
+        );
+      }
+    }
+    for (const type of ARCHIVE_TYPE_SEEDS) {
+      await this.db.query(
+        `INSERT INTO archive_type_settings (code, name, create_permission, sort_order)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name,
+           create_permission = EXCLUDED.create_permission, sort_order = EXCLUDED.sort_order,
+           updated_at = now()`,
+        [type.code, type.name, type.createPermission, type.sortOrder],
+      );
+    }
+  }
+
+  /**
+   * The admin role is defined as "all permissions" (seed description), so
+   * codes added by later modules are granted to it on every startup —
+   * otherwise a deployed admin would silently lack new modules' codes
+   * because the generic role seed only applies to empty roles.
+   */
+  private async syncAdminRolePermissions(): Promise<void> {
+    await this.db.query(
+      `INSERT INTO role_permissions (role_id, permission_id)
+       SELECT r.id, p.id FROM roles r CROSS JOIN permissions p
+       WHERE r.code = 'admin' AND r.deleted_at IS NULL
+       ON CONFLICT DO NOTHING`,
+    );
+  }
+
+  /**
+   * One-time grants of brand-new codes to existing roles (recorded in
+   * seed_grants). Runs exactly once per grant key, so permission
+   * assignments an admin later changes in the UI are never overwritten.
+   */
+  private async applyOneTimeRoleGrants(): Promise<void> {
+    const grant = PURCHASE_ROLE_NEW_CODES_GRANT;
+    const done = await this.db.queryOne('SELECT grant_key FROM seed_grants WHERE grant_key = $1', [
+      grant.key,
+    ]);
+    if (done) return;
+    await this.db.transaction(async (client) => {
+      for (const code of grant.codes) {
+        await client.query(
+          `INSERT INTO role_permissions (role_id, permission_id)
+           SELECT r.id, p.id FROM roles r, permissions p
+           WHERE r.code = $1 AND p.code = $2 AND r.deleted_at IS NULL
+           ON CONFLICT DO NOTHING`,
+          [grant.roleCode, code],
+        );
+      }
+      await client.query('INSERT INTO seed_grants (grant_key) VALUES ($1)', [grant.key]);
+    });
+    this.logger.log(`applied one-time role grant ${grant.key}`);
   }
 
   /**

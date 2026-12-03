@@ -36,6 +36,13 @@ import {
   type SessionUser,
 } from './api';
 import { PurchaseOrdersPage } from './purchase';
+import { PurchaseRequisitionsPage } from './requisitions';
+import {
+  DictionariesPage,
+  ManufacturersPage,
+  SuppliersPage,
+  WarehousesPage,
+} from './master-data';
 
 const { Header, Sider, Content } = Layout;
 const { Title, Paragraph, Text } = Typography;
@@ -46,7 +53,17 @@ function has(user: SessionUser | null, code: string): boolean {
 
 export default function App() {
   const [user, setUser] = useState<SessionUser | null>(() => loadSession()?.user ?? null);
-  const [page, setPage] = useState<'home' | 'products' | 'admin' | 'purchase-orders'>('home');
+  const [page, setPage] = useState<
+    | 'home'
+    | 'products'
+    | 'admin'
+    | 'purchase-orders'
+    | 'purchase-requisitions'
+    | 'suppliers'
+    | 'manufacturers'
+    | 'warehouses'
+    | 'dictionaries'
+  >('home');
   const [health, setHealth] = useState<HealthStatus | null>(null);
 
   useEffect(() => {
@@ -86,15 +103,30 @@ export default function App() {
     );
   }
 
+  const masterDataChildren = [
+    ...(has(user, 'product:read') ? [{ key: 'products', label: '商品' }] : []),
+    ...(has(user, 'supplier:read') ? [{ key: 'suppliers', label: '供应商维护' }] : []),
+    ...(has(user, 'manufacturer:read') ? [{ key: 'manufacturers', label: '制造工厂维护' }] : []),
+    ...(has(user, 'warehouse:read') ? [{ key: 'warehouses', label: '收货仓库维护' }] : []),
+    ...(has(user, 'dictionary:read') ? [{ key: 'dictionaries', label: '字典维护' }] : []),
+  ];
+
   const menuItems = [
     { key: 'home', label: '首页' },
-    ...(has(user, 'product:read') ? [{ key: 'products', label: '商品（基础资料）' }] : []),
-    ...(has(user, 'purchase:view') || has(user, 'purchase:create')
+    ...(masterDataChildren.length > 0
+      ? [{ key: 'master-data', label: '基础资料', children: masterDataChildren }]
+      : []),
+    ...(has(user, 'purchase:view') || has(user, 'purchase:create') || has(user, 'purchase_requisition:view')
       ? [
           {
             key: 'purchase',
             label: '采购',
-            children: [{ key: 'purchase-orders', label: '采购订单' }],
+            children: [
+              ...(has(user, 'purchase_requisition:view')
+                ? [{ key: 'purchase-requisitions', label: '请购单' }]
+                : []),
+              { key: 'purchase-orders', label: '采购订单' },
+            ],
           },
         ]
       : []),
@@ -153,7 +185,12 @@ export default function App() {
             </Card>
           )}
           {page === 'products' && <ProductsPage user={user} />}
+          {page === 'suppliers' && <SuppliersPage user={user} />}
+          {page === 'manufacturers' && <ManufacturersPage user={user} />}
+          {page === 'warehouses' && <WarehousesPage user={user} />}
+          {page === 'dictionaries' && <DictionariesPage user={user} />}
           {page === 'purchase-orders' && <PurchaseOrdersPage user={user} />}
+          {page === 'purchase-requisitions' && <PurchaseRequisitionsPage user={user} />}
           {page === 'admin' && <AdminPage user={user} />}
         </Content>
       </Layout>

@@ -47,6 +47,26 @@ export function sumMoney(amounts: string[]): string {
   return formatScaled(total, 2);
 }
 
+/** Add two quantity strings (up to 4 dp), exact BigInt math, 4-dp result. */
+export function addQuantities(a: string, b: string): string {
+  return formatScaled(parseScaled(a, 4) + parseScaled(b, 4), 4);
+}
+
+/** Subtract quantity b from a (both up to 4 dp); the result may be negative. */
+export function subtractQuantities(a: string, b: string): string {
+  const diff = parseScaled(a, 4) - parseScaled(b, 4);
+  if (diff < 0n) return `-${formatScaled(-diff, 4)}`;
+  return formatScaled(diff, 4);
+}
+
+/** Compare two quantity strings (up to 4 dp): -1, 0 or 1. */
+export function compareQuantities(a: string, b: string): number {
+  const diff = parseScaled(a, 4) - parseScaled(b, 4);
+  if (diff < 0n) return -1;
+  if (diff > 0n) return 1;
+  return 0;
+}
+
 const CN_DIGITS = ['零', '壹', '贰', '叁', '肆', '伍', '陆', '柒', '捌', '玖'];
 const CN_SMALL_UNITS = ['', '拾', '佰', '仟'];
 const CN_GROUP_UNITS = ['', '万', '亿', '兆'];

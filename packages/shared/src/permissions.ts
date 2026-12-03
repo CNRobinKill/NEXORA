@@ -23,9 +23,28 @@ export const PERMISSIONS = {
   SUPPLIER_READ: 'supplier:read',
   SUPPLIER_CREATE: 'supplier:create',
   SUPPLIER_UPDATE: 'supplier:update',
+  SUPPLIER_DISABLE: 'supplier:disable',
   WAREHOUSE_READ: 'warehouse:read',
   WAREHOUSE_CREATE: 'warehouse:create',
   WAREHOUSE_UPDATE: 'warehouse:update',
+  WAREHOUSE_DISABLE: 'warehouse:disable',
+  MANUFACTURER_READ: 'manufacturer:read',
+  MANUFACTURER_CREATE: 'manufacturer:create',
+  MANUFACTURER_UPDATE: 'manufacturer:update',
+  MANUFACTURER_DISABLE: 'manufacturer:disable',
+  // Generic dictionaries / option categories (design 2026-12-04 §2): the
+  // maintenance UI and the CreatableSelect inline-create gate.
+  DICTIONARY_READ: 'dictionary:read',
+  DICTIONARY_CREATE: 'dictionary:create',
+  DICTIONARY_UPDATE: 'dictionary:update',
+  // Purchase requisitions (design 2026-12-04 §1): one code per action,
+  // approve always separate from create/submit.
+  PURCHASE_REQUISITION_VIEW: 'purchase_requisition:view',
+  PURCHASE_REQUISITION_CREATE: 'purchase_requisition:create',
+  PURCHASE_REQUISITION_SUBMIT: 'purchase_requisition:submit',
+  PURCHASE_REQUISITION_APPROVE: 'purchase_requisition:approve',
+  PURCHASE_REQUISITION_CLOSE_REMAINING: 'purchase_requisition:close_remaining',
+  PURCHASE_CANCEL: 'purchase:cancel',
   // reserved for later Phase 1 modules (inventory / purchasing / sales / finance)
   INVENTORY_READ: 'inventory:read',
   INVENTORY_ADJUST: 'inventory:adjust',

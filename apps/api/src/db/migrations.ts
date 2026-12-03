@@ -233,4 +233,143 @@ CREATE TABLE IF NOT EXISTS purchase_order_items (
 CREATE INDEX IF NOT EXISTS idx_po_items_order ON purchase_order_items (purchase_order_id, line_no);
 `,
   },
+  {
+    // PR + dictionaries + master-data maintenance (design 2026-12-04):
+    // purchase requisitions in front of purchase orders, a generic
+    // dictionary for value-only option categories, per-category
+    // allow_inline_create settings for archive categories, the
+    // manufacturers archive, quick-create flags on the existing archives,
+    // and PR traceability columns on purchase orders. New tables/columns
+    // only — 0001/0002 structures are otherwise untouched.
+    id: '0003_pr_dictionaries_masterdata',
+    sql: /* sql */ `
+CREATE TABLE IF NOT EXISTS dictionary_types (
+  code TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  allow_inline_create BOOLEAN NOT NULL DEFAULT true,
+  create_permission TEXT,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deleted_at TIMESTAMPTZ,
+  created_by UUID
+);
+
+CREATE TABLE IF NOT EXISTS dictionary_options (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  type_code TEXT NOT NULL REFERENCES dictionary_types(code),
+  code TEXT,
+  label TEXT NOT NULL,
+  normalized_label TEXT NOT NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'enabled' CHECK (status IN ('enabled', 'disabled')),
+  remarks TEXT,
+  created_from TEXT NOT NULL DEFAULT 'maintenance',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deleted_at TIMESTAMPTZ,
+  created_by UUID,
+  UNIQUE (type_code, normalized_label)
+);
+CREATE INDEX IF NOT EXISTS idx_dictionary_options_type ON dictionary_options (type_code, status, sort_order);
+
+-- Per-category settings for archive option categories (supplier /
+-- manufacturer / warehouse / product): their records live in their own
+-- tables; this row only carries the category switch + create permission.
+CREATE TABLE IF NOT EXISTS archive_type_settings (
+  code TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  allow_inline_create BOOLEAN NOT NULL DEFAULT true,
+  create_permission TEXT,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deleted_at TIMESTAMPTZ,
+  created_by UUID
+);
+
+CREATE TABLE IF NOT EXISTS manufacturers (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  name TEXT NOT NULL UNIQUE,
+  address TEXT,
+  contact_name TEXT,
+  contact_phone TEXT,
+  contact_email TEXT,
+  status TEXT NOT NULL DEFAULT 'enabled' CHECK (status IN ('enabled', 'disabled')),
+  incomplete BOOLEAN NOT NULL DEFAULT false,
+  created_from TEXT NOT NULL DEFAULT 'maintenance',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deleted_at TIMESTAMPTZ,
+  created_by UUID
+);
+
+ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS incomplete BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS created_from TEXT NOT NULL DEFAULT 'maintenance';
+ALTER TABLE delivery_warehouses ADD COLUMN IF NOT EXISTS incomplete BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE delivery_warehouses ADD COLUMN IF NOT EXISTS created_from TEXT NOT NULL DEFAULT 'maintenance';
+
+CREATE TABLE IF NOT EXISTS purchase_requisitions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  pr_no TEXT NOT NULL UNIQUE,
+  requester_id UUID REFERENCES users(id),
+  department TEXT,
+  request_date DATE NOT NULL,
+  expected_date DATE,
+  purpose TEXT,
+  status TEXT NOT NULL DEFAULT 'draft'
+    CHECK (status IN ('draft', 'pending', 'approved', 'rejected', 'returned', 'cancelled')),
+  approver_id UUID REFERENCES users(id),
+  decided_at TIMESTAMPTZ,
+  approval_comment TEXT,
+  idempotency_key TEXT UNIQUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deleted_at TIMESTAMPTZ,
+  created_by UUID
+);
+CREATE INDEX IF NOT EXISTS idx_pr_status ON purchase_requisitions (status, created_at);
+
+CREATE TABLE IF NOT EXISTS purchase_requisition_items (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  purchase_requisition_id UUID NOT NULL REFERENCES purchase_requisitions(id) ON DELETE CASCADE,
+  line_no INTEGER NOT NULL,
+  product_id UUID REFERENCES products(id),
+  product_name TEXT NOT NULL,
+  spec_grade TEXT,
+  manufacturer_id UUID REFERENCES manufacturers(id),
+  manufacturer_name TEXT,
+  quantity_requested NUMERIC(18,4) NOT NULL,
+  quantity_ordered NUMERIC(18,4) NOT NULL DEFAULT 0,
+  unit TEXT NOT NULL,
+  estimated_unit_price NUMERIC(18,2),
+  suggested_supplier_id UUID REFERENCES suppliers(id),
+  suggested_supplier_name TEXT,
+  need_date DATE,
+  remarks TEXT,
+  line_closed BOOLEAN NOT NULL DEFAULT false,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deleted_at TIMESTAMPTZ,
+  created_by UUID,
+  UNIQUE (purchase_requisition_id, line_no)
+);
+CREATE INDEX IF NOT EXISTS idx_pr_items_pr ON purchase_requisition_items (purchase_requisition_id, line_no);
+
+ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS source_type TEXT NOT NULL DEFAULT 'none';
+ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS no_pr_reason TEXT;
+ALTER TABLE purchase_order_items ADD COLUMN IF NOT EXISTS source_pr_id UUID REFERENCES purchase_requisitions(id);
+ALTER TABLE purchase_order_items ADD COLUMN IF NOT EXISTS source_pr_item_id UUID REFERENCES purchase_requisition_items(id);
+ALTER TABLE purchase_order_items ADD COLUMN IF NOT EXISTS source_pr_no TEXT;
+CREATE INDEX IF NOT EXISTS idx_po_items_source_pr_item ON purchase_order_items (source_pr_item_id);
+
+-- One-time seed grants (see MigrationService): lets a new module grant its
+-- brand-new permission codes to an existing role exactly once, without
+-- overriding assignments an admin later changes in the UI.
+CREATE TABLE IF NOT EXISTS seed_grants (
+  grant_key TEXT PRIMARY KEY,
+  applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+`,
+  },
 ];

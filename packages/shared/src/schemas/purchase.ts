@@ -25,6 +25,9 @@ export const supplierSchema = z.object({
   contactEmail: z.string().nullable(),
   manufacturerName: z.string().nullable(),
   status: entityStatusSchema,
+  /** True when the record was quick-created from a dropdown with minimal fields （待补全）. */
+  incomplete: z.boolean(),
+  createdFrom: z.string(),
 });
 export type Supplier = z.infer<typeof supplierSchema>;
 
@@ -36,8 +39,99 @@ export const deliveryWarehouseSchema = z.object({
   consigneeName: z.string().nullable(),
   consigneePhone: z.string().nullable(),
   status: entityStatusSchema,
+  incomplete: z.boolean(),
+  createdFrom: z.string(),
 });
 export type DeliveryWarehouse = z.infer<typeof deliveryWarehouseSchema>;
+
+export const manufacturerSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  address: z.string().nullable(),
+  contactName: z.string().nullable(),
+  contactPhone: z.string().nullable(),
+  contactEmail: z.string().nullable(),
+  status: entityStatusSchema,
+  incomplete: z.boolean(),
+  createdFrom: z.string(),
+});
+export type Manufacturer = z.infer<typeof manufacturerSchema>;
+
+/** Archive write requests. `quickCreate` = dropdown quick-create: name only, flagged incomplete. */
+export const createSupplierRequestSchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  address: z.string().trim().max(300).optional(),
+  contactName: z.string().trim().max(100).optional(),
+  contactPhone: z.string().trim().max(64).optional(),
+  contactEmail: z.string().trim().max(200).optional(),
+  manufacturerName: z.string().trim().max(200).optional(),
+  quickCreate: z.boolean().default(false),
+  createdFrom: z.enum(['maintenance', 'inline']).default('maintenance'),
+});
+export type CreateSupplierRequest = z.infer<typeof createSupplierRequestSchema>;
+
+export const updateSupplierRequestSchema = z.object({
+  name: z.string().trim().min(1).max(200).optional(),
+  address: z.string().trim().max(300).nullable().optional(),
+  contactName: z.string().trim().max(100).nullable().optional(),
+  contactPhone: z.string().trim().max(64).nullable().optional(),
+  contactEmail: z.string().trim().max(200).nullable().optional(),
+  manufacturerName: z.string().trim().max(200).nullable().optional(),
+  status: entityStatusSchema.optional(),
+  /** Set false when the maintenance UI has completed a quick-created record. */
+  incomplete: z.boolean().optional(),
+});
+export type UpdateSupplierRequest = z.infer<typeof updateSupplierRequestSchema>;
+
+export const createManufacturerRequestSchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  address: z.string().trim().max(300).optional(),
+  contactName: z.string().trim().max(100).optional(),
+  contactPhone: z.string().trim().max(64).optional(),
+  contactEmail: z.string().trim().max(200).optional(),
+  quickCreate: z.boolean().default(false),
+  createdFrom: z.enum(['maintenance', 'inline']).default('maintenance'),
+});
+export type CreateManufacturerRequest = z.infer<typeof createManufacturerRequestSchema>;
+
+export const updateManufacturerRequestSchema = z.object({
+  name: z.string().trim().min(1).max(200).optional(),
+  address: z.string().trim().max(300).nullable().optional(),
+  contactName: z.string().trim().max(100).nullable().optional(),
+  contactPhone: z.string().trim().max(64).nullable().optional(),
+  contactEmail: z.string().trim().max(200).nullable().optional(),
+  status: entityStatusSchema.optional(),
+  incomplete: z.boolean().optional(),
+});
+export type UpdateManufacturerRequest = z.infer<typeof updateManufacturerRequestSchema>;
+
+export const createDeliveryWarehouseRequestSchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  address: z.string().trim().max(300).optional(),
+  consigneeCompany: z.string().trim().max(200).optional(),
+  consigneeName: z.string().trim().max(100).optional(),
+  consigneePhone: z.string().trim().max(64).optional(),
+  quickCreate: z.boolean().default(false),
+  createdFrom: z.enum(['maintenance', 'inline']).default('maintenance'),
+});
+export type CreateDeliveryWarehouseRequest = z.infer<typeof createDeliveryWarehouseRequestSchema>;
+
+export const updateDeliveryWarehouseRequestSchema = z.object({
+  name: z.string().trim().min(1).max(200).optional(),
+  address: z.string().trim().max(300).optional(),
+  consigneeCompany: z.string().trim().max(200).nullable().optional(),
+  consigneeName: z.string().trim().max(100).nullable().optional(),
+  consigneePhone: z.string().trim().max(64).nullable().optional(),
+  status: entityStatusSchema.optional(),
+  incomplete: z.boolean().optional(),
+});
+export type UpdateDeliveryWarehouseRequest = z.infer<typeof updateDeliveryWarehouseRequestSchema>;
+
+/** Result of creating an archive record: an exact duplicate is returned, not re-created. */
+export interface CreateArchiveResult<T> {
+  record: T;
+  alreadyExists: boolean;
+}
 
 /** Default buyer entity (广东复高新材料有限公司) from the real PO header. */
 export const BUYER_DEFAULT = {
@@ -85,6 +179,10 @@ export const purchaseOrderItemSchema = z.object({
   unitPriceTaxIncluded: z.string(),
   amountTaxIncluded: z.string(),
   lineDeliveryDate: z.string().nullable(),
+  /** PR traceability (design 2026-12-04 §1.3): null for lines not sourced from a requisition. */
+  sourcePrId: z.string().uuid().nullable(),
+  sourcePrItemId: z.string().uuid().nullable(),
+  sourcePrNo: z.string().nullable(),
 });
 export type PurchaseOrderItem = z.infer<typeof purchaseOrderItemSchema>;
 
@@ -119,6 +217,10 @@ export const purchaseOrderSchema = z.object({
   deliveryConsigneePhone: z.string().nullable(),
   remarksCustom: z.string().nullable(),
   qualityDocsRequired: z.array(z.string()),
+  /** 'pr' when at least one line is sourced from an approved requisition; 'none' = direct PO. */
+  sourceType: z.enum(['pr', 'none']),
+  /** Required on submit when sourceType is 'none' (direct PO without a requisition). */
+  noPrReason: z.string().nullable(),
   createdBy: z.string().uuid().nullable(),
   createdAt: z.string(),
   items: z.array(purchaseOrderItemSchema),
@@ -138,6 +240,8 @@ export const createPurchaseOrderItemRequestSchema = z.object({
   unit: z.string().trim().min(1).max(16).default('kg'),
   unitPriceTaxIncluded: moneyString,
   lineDeliveryDate: dateString.optional(),
+  /** When set, this line is sourced from that approved purchase-requisition line. */
+  sourcePrItemId: z.string().uuid().optional(),
 });
 export type CreatePurchaseOrderItemRequest = z.infer<typeof createPurchaseOrderItemRequestSchema>;
 
@@ -172,6 +276,146 @@ export const createPurchaseOrderRequestSchema = z.object({
   deliveryConsigneePhone: z.string().trim().max(64).optional(),
   remarksCustom: z.string().trim().max(500).optional(),
   qualityDocsRequired: z.array(z.string().trim().max(32)).default([]),
+  /** Required when submitting a PO whose lines carry no requisition source. */
+  noPrReason: z.string().trim().max(500).optional(),
   items: z.array(createPurchaseOrderItemRequestSchema).default([]),
 });
 export type CreatePurchaseOrderRequest = z.infer<typeof createPurchaseOrderRequestSchema>;
+
+// ---------------------------------------------------------------------------
+// Purchase requisitions (design 2026-12-04 §1)
+// ---------------------------------------------------------------------------
+
+export const purchaseRequisitionStatusSchema = z.enum([
+  'draft',
+  'pending',
+  'approved',
+  'rejected',
+  'returned',
+  'cancelled',
+]);
+export type PurchaseRequisitionStatus = z.infer<typeof purchaseRequisitionStatusSchema>;
+
+/** Per-line fulfilment, always computed by the server from ordered vs requested. */
+export const prLineStatusSchema = z.enum([
+  'not_ordered',
+  'partially_ordered',
+  'fully_ordered',
+  'closed',
+]);
+export type PrLineStatus = z.infer<typeof prLineStatusSchema>;
+
+export const prLinkedOrderSchema = z.object({
+  poId: z.string().uuid(),
+  poNo: z.string(),
+  poStatus: purchaseOrderStatusSchema,
+  quantity: z.string(),
+});
+export type PrLinkedOrder = z.infer<typeof prLinkedOrderSchema>;
+
+export const purchaseRequisitionItemSchema = z.object({
+  id: z.string().uuid(),
+  lineNo: z.number().int(),
+  productId: z.string().uuid().nullable(),
+  productName: z.string(),
+  specGrade: z.string().nullable(),
+  manufacturerId: z.string().uuid().nullable(),
+  manufacturerName: z.string().nullable(),
+  quantityRequested: z.string(),
+  quantityOrdered: z.string(),
+  quantityRemaining: z.string(),
+  unit: z.string(),
+  estimatedUnitPrice: z.string().nullable(),
+  suggestedSupplierId: z.string().uuid().nullable(),
+  suggestedSupplierName: z.string().nullable(),
+  needDate: z.string().nullable(),
+  remarks: z.string().nullable(),
+  lineStatus: prLineStatusSchema,
+  linkedOrders: z.array(prLinkedOrderSchema),
+});
+export type PurchaseRequisitionItem = z.infer<typeof purchaseRequisitionItemSchema>;
+
+export const purchaseRequisitionSchema = z.object({
+  id: z.string().uuid(),
+  prNo: z.string(),
+  requesterId: z.string().uuid().nullable(),
+  requesterName: z.string().nullable(),
+  department: z.string().nullable(),
+  requestDate: z.string(),
+  expectedDate: z.string().nullable(),
+  purpose: z.string().nullable(),
+  status: purchaseRequisitionStatusSchema,
+  approverId: z.string().uuid().nullable(),
+  approverName: z.string().nullable(),
+  decidedAt: z.string().nullable(),
+  approvalComment: z.string().nullable(),
+  createdBy: z.string().uuid().nullable(),
+  createdAt: z.string(),
+  items: z.array(purchaseRequisitionItemSchema),
+});
+export type PurchaseRequisition = z.infer<typeof purchaseRequisitionSchema>;
+
+/** List view: same header fields, without the line items. */
+export type PurchaseRequisitionListItem = Omit<PurchaseRequisition, 'items'>;
+
+export const createPurchaseRequisitionItemRequestSchema = z.object({
+  productId: z.string().uuid().optional(),
+  productName: z.string().trim().max(200).default(''),
+  specGrade: z.string().trim().max(200).optional(),
+  manufacturerId: z.string().uuid().optional(),
+  manufacturerName: z.string().trim().max(200).optional(),
+  quantity: quantityString,
+  unit: z.string().trim().min(1).max(16).default('kg'),
+  estimatedUnitPrice: moneyString.optional(),
+  suggestedSupplierId: z.string().uuid().optional(),
+  needDate: dateString.optional(),
+  remarks: z.string().trim().max(500).optional(),
+});
+export type CreatePurchaseRequisitionItemRequest = z.infer<
+  typeof createPurchaseRequisitionItemRequestSchema
+>;
+
+/**
+ * Create request. Like purchase orders, a draft may be incomplete; creating
+ * with `status: 'pending'` (or submitting later) triggers strict validation
+ * in the service (≥1 line, every line named with quantity > 0).
+ */
+export const createPurchaseRequisitionRequestSchema = z.object({
+  status: z.enum(['draft', 'pending']).default('draft'),
+  department: z.string().trim().max(100).optional(),
+  requestDate: dateString.optional(),
+  expectedDate: dateString.optional(),
+  purpose: z.string().trim().max(500).optional(),
+  items: z.array(createPurchaseRequisitionItemRequestSchema).default([]),
+});
+export type CreatePurchaseRequisitionRequest = z.infer<
+  typeof createPurchaseRequisitionRequestSchema
+>;
+
+export const approvePurchaseRequisitionRequestSchema = z.object({
+  decision: z.enum(['approved', 'rejected', 'returned']),
+  comment: z.string().trim().max(500).optional(),
+});
+export type ApprovePurchaseRequisitionRequest = z.infer<
+  typeof approvePurchaseRequisitionRequestSchema
+>;
+
+/** One approved, not-yet-fully-ordered requisition line, offered in the PO create page. */
+export const availablePrLineSchema = z.object({
+  prId: z.string().uuid(),
+  prNo: z.string(),
+  prItemId: z.string().uuid(),
+  requestDate: z.string(),
+  department: z.string().nullable(),
+  purpose: z.string().nullable(),
+  productId: z.string().uuid().nullable(),
+  productName: z.string(),
+  specGrade: z.string().nullable(),
+  manufacturerName: z.string().nullable(),
+  unit: z.string(),
+  quantityRequested: z.string(),
+  quantityOrdered: z.string(),
+  quantityRemaining: z.string(),
+  needDate: z.string().nullable(),
+});
+export type AvailablePrLine = z.infer<typeof availablePrLineSchema>;

@@ -9,6 +9,7 @@ import {
   Form,
   Input,
   InputNumber,
+  Modal,
   Row,
   Select,
   Space,
@@ -20,27 +21,26 @@ import {
 import {
   amountInWords,
   BUYER_DEFAULT,
-  INCOTERMS_OPTIONS,
   multiplyQuantityPrice,
-  PAYMENT_TERMS_OPTIONS,
   QUALITY_DOCS_OPTIONS,
   sumMoney,
+  type AvailablePrLine,
   type CreatePurchaseOrderRequest,
-  type DeliveryWarehouse,
   type Product,
   type PurchaseOrder,
   type PurchaseOrderListItem,
-  type Supplier,
 } from '@nexora/shared';
 import {
+  cancelPurchaseOrder,
   createPurchaseOrder,
-  fetchDeliveryWarehouses,
+  fetchAvailablePrLines,
   fetchProducts,
   fetchPurchaseOrder,
   fetchPurchaseOrders,
-  fetchSuppliers,
+  submitPurchaseOrder,
   type SessionUser,
 } from './api';
+import { ArchiveSelect, CreatableSelect } from './creatable-select';
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -145,7 +145,11 @@ export function PurchaseOrdersPage({ user }: { user: SessionUser }) {
   }
   if (view.kind === 'detail') {
     return (
-      <PurchaseOrderDetailPage id={view.id} onBack={() => setView({ kind: 'list' })} />
+      <PurchaseOrderDetailPage
+        user={user}
+        id={view.id}
+        onBack={() => setView({ kind: 'list' })}
+      />
     );
   }
   return (
@@ -239,6 +243,11 @@ interface ItemDraft {
   unit: string;
   unitPriceTaxIncluded: string;
   lineDeliveryDate: string;
+  /** Set when this line was picked from an approved purchase requisition. */
+  sourcePrItemId?: string;
+  sourcePrNo?: string;
+  /** Remaining orderable quantity on the source PR line (client hint; server hard-blocks). */
+  maxQuantity?: string;
 }
 
 const emptyItem = (): ItemDraft => ({
@@ -259,10 +268,13 @@ function PurchaseOrderCreatePage({
   onDone: (order: PurchaseOrder) => void;
   onCancel: () => void;
 }) {
-  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
-  const [warehouses, setWarehouses] = useState<DeliveryWarehouse[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [submitting, setSubmitting] = useState(false);
+
+  // Step 0 （来源请购单）: approved PR lines available for picking.
+  const [availableLines, setAvailableLines] = useState<AvailablePrLine[]>([]);
+  const [selectedPrItemIds, setSelectedPrItemIds] = useState<string[]>([]);
+  const [noPrReason, setNoPrReason] = useState('');
 
   const [orderDate, setOrderDate] = useState(todayString());
   const [currency, setCurrency] = useState('RMB');
@@ -282,14 +294,15 @@ function PurchaseOrderCreatePage({
   const [qualityDocs, setQualityDocs] = useState<string[]>(['COA', 'MSDS']);
 
   useEffect(() => {
-    fetchSuppliers().then((d) => setSuppliers(d.list)).catch(() => undefined);
-    fetchDeliveryWarehouses().then((d) => setWarehouses(d.list)).catch(() => undefined);
     fetchProducts().then((d) => setProducts(d.list)).catch(() => undefined);
+    fetchAvailablePrLines().then(setAvailableLines).catch(() => undefined);
   }, []);
 
-  const onSelectSupplier = (id: string | undefined) => {
+  const onSelectSupplier = (id: string | undefined, record?: unknown) => {
     setSupplierId(id);
-    const supplier = suppliers.find((s) => s.id === id);
+    const supplier = record as
+      | { name: string; address: string | null; contactName: string | null; contactPhone: string | null; contactEmail: string | null }
+      | undefined;
     if (supplier) {
       setSeller({
         name: supplier.name,
@@ -301,9 +314,11 @@ function PurchaseOrderCreatePage({
     }
   };
 
-  const onSelectWarehouse = (id: string | undefined) => {
+  const onSelectWarehouse = (id: string | undefined, record?: unknown) => {
     setWarehouseId(id);
-    const warehouse = warehouses.find((w) => w.id === id);
+    const warehouse = record as
+      | { address: string; consigneeCompany: string | null; consigneeName: string | null; consigneePhone: string | null }
+      | undefined;
     if (warehouse) {
       setDelivery({
         address: warehouse.address,
@@ -312,6 +327,37 @@ function PurchaseOrderCreatePage({
         phone: warehouse.consigneePhone ?? '',
       });
     }
+  };
+
+  /**
+   * Picking PR lines rebuilds the sourced part of the item list: manual
+   * lines are kept, previously picked lines are replaced by the current
+   * selection. Quantity defaults to the line's remaining quantity.
+   */
+  const onPickPrLines = (keys: string[]) => {
+    setSelectedPrItemIds(keys);
+    setItems((prev) => {
+      const manual = prev.filter((item) => !item.sourcePrItemId);
+      const sourced: ItemDraft[] = keys
+        .map((key) => availableLines.find((line) => line.prItemId === key))
+        .filter((line): line is AvailablePrLine => !!line)
+        .map((line) => {
+          const existing = prev.find((item) => item.sourcePrItemId === line.prItemId);
+          return {
+            ...(existing ?? emptyItem()),
+            productId: line.productId ?? existing?.productId,
+            productName: line.productName,
+            specGrade: line.specGrade ?? '',
+            quantity: existing?.quantity ?? line.quantityRemaining,
+            unit: line.unit,
+            lineDeliveryDate: line.needDate ?? existing?.lineDeliveryDate ?? '',
+            sourcePrItemId: line.prItemId,
+            sourcePrNo: line.prNo,
+            maxQuantity: line.quantityRemaining,
+          };
+        });
+      return [...sourced, ...manual];
+    });
   };
 
   const updateItem = (index: number, patch: Partial<ItemDraft>) => {
@@ -348,16 +394,30 @@ function PurchaseOrderCreatePage({
     remarksCustom: remarksCustom || null,
   });
 
+  const hasPrSource = items.some((item) => item.sourcePrItemId);
+
   const submit = async (status: 'draft' | 'submitted') => {
     if (status === 'submitted') {
       const problems: string[] = [];
       if (!supplierId && !seller.name) problems.push('请选择供应商');
       if (!warehouseId && !delivery.address) problems.push('请选择收货仓库');
       if (items.length === 0) problems.push('至少需要 1 行明细');
+      if (!hasPrSource && !noPrReason.trim()) {
+        problems.push('无请购单来源时必须填写直接采购原因');
+      }
       items.forEach((item, i) => {
         if (!item.productName.trim()) problems.push(`第 ${i + 1} 行：产品名称必填`);
         if (!(Number(item.quantity) > 0)) problems.push(`第 ${i + 1} 行：数量必须 > 0`);
         if (!(Number(item.unitPriceTaxIncluded) > 0)) problems.push(`第 ${i + 1} 行：含税单价必须 > 0`);
+        if (
+          item.sourcePrItemId &&
+          item.maxQuantity &&
+          Number(item.quantity) > Number(item.maxQuantity)
+        ) {
+          problems.push(
+            `第 ${i + 1} 行：数量 ${item.quantity} 超过请购单 ${item.sourcePrNo} 剩余可订量 ${item.maxQuantity}`,
+          );
+        }
       });
       if (problems.length > 0) {
         void message.error(problems.join('；'));
@@ -385,6 +445,7 @@ function PurchaseOrderCreatePage({
       deliveryConsigneePhone: delivery.phone || undefined,
       remarksCustom: remarksCustom || undefined,
       qualityDocsRequired: qualityDocs,
+      noPrReason: hasPrSource ? undefined : noPrReason || undefined,
       items: items
         .filter((item) => item.productName || item.quantity || item.unitPriceTaxIncluded)
         .map((item) => ({
@@ -397,6 +458,7 @@ function PurchaseOrderCreatePage({
           unit: item.unit || 'kg',
           unitPriceTaxIncluded: item.unitPriceTaxIncluded || '0',
           lineDeliveryDate: item.lineDeliveryDate || expectedDeliveryDate || undefined,
+          sourcePrItemId: item.sourcePrItemId,
         })),
     };
     setSubmitting(true);
@@ -413,6 +475,53 @@ function PurchaseOrderCreatePage({
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
+      <Card title="第 0 步 · 来源请购单">
+        {availableLines.length === 0 ? (
+          <Paragraph type="secondary" style={{ marginBottom: hasPrSource ? 0 : 12 }}>
+            当前没有可用的已审核请购行（只有审核通过、未采满、未关闭的请购行会出现在这里）。
+          </Paragraph>
+        ) : (
+          <Table
+            size="small"
+            rowKey="prItemId"
+            pagination={false}
+            dataSource={availableLines}
+            rowSelection={{
+              selectedRowKeys: selectedPrItemIds,
+              onChange: (keys) => onPickPrLines(keys as string[]),
+            }}
+            columns={[
+              { title: '请购单号', dataIndex: 'prNo' },
+              { title: '申请日期', dataIndex: 'requestDate' },
+              { title: '产品名称', dataIndex: 'productName' },
+              { title: '规格型号/等级', dataIndex: 'specGrade', render: (v: string | null) => v ?? '—' },
+              { title: '制造工厂', dataIndex: 'manufacturerName', render: (v: string | null) => v ?? '—' },
+              {
+                title: '请购 / 已订 / 剩余',
+                render: (_: unknown, line: AvailablePrLine) =>
+                  `${formatQty(line.quantityRequested)} / ${formatQty(line.quantityOrdered)} / ${formatQty(line.quantityRemaining)} ${line.unit}`,
+              },
+              { title: '需求日期', dataIndex: 'needDate', render: (v: string | null) => v ?? '—' },
+            ]}
+            style={{ marginBottom: hasPrSource ? 0 : 12 }}
+          />
+        )}
+        {!hasPrSource && (
+          <Form layout="vertical" style={{ marginBottom: 0 }}>
+            <Form.Item
+              label="无请购单来源原因（未选用请购行时，提交订单必填）"
+              style={{ marginBottom: 0 }}
+            >
+              <Input
+                value={noPrReason}
+                onChange={(e) => setNoPrReason(e.target.value)}
+                placeholder="如：紧急补料，先行采购后补请购单"
+              />
+            </Form.Item>
+          </Form>
+        )}
+      </Card>
+
       <Card title="新建采购订单">
         <Form layout="vertical">
           <Row gutter={16}>
@@ -428,10 +537,10 @@ function PurchaseOrderCreatePage({
             </Col>
             <Col span={6}>
               <Form.Item label="币种">
-                <Select
+                <CreatableSelect
+                  typeCode="currency"
                   value={currency}
-                  onChange={setCurrency}
-                  options={['RMB', 'USD', 'EUR'].map((v) => ({ label: v, value: v }))}
+                  onChange={(v) => setCurrency(v ?? 'RMB')}
                 />
               </Form.Item>
             </Col>
@@ -442,19 +551,19 @@ function PurchaseOrderCreatePage({
             </Col>
             <Col span={8}>
               <Form.Item label="交货方式 Incoterms">
-                <Select
+                <CreatableSelect
+                  typeCode="incoterms"
                   value={incoterms}
-                  onChange={setIncoterms}
-                  options={INCOTERMS_OPTIONS.map((v) => ({ label: v, value: v }))}
+                  onChange={(v) => setIncoterms(v ?? '')}
                 />
               </Form.Item>
             </Col>
             <Col span={8}>
               <Form.Item label="付款方式">
-                <Select
+                <CreatableSelect
+                  typeCode="payment_terms"
                   value={paymentTerms}
-                  onChange={setPaymentTerms}
-                  options={PAYMENT_TERMS_OPTIONS.map((v) => ({ label: v, value: v }))}
+                  onChange={(v) => setPaymentTerms(v ?? '')}
                 />
               </Form.Item>
             </Col>
@@ -475,15 +584,12 @@ function PurchaseOrderCreatePage({
         <Col span={12}>
           <Card title="卖方信息（供应商）">
             <Form layout="vertical">
-              <Form.Item label="选择供应商" required>
-                <Select
-                  showSearch
-                  allowClear
+              <Form.Item label="选择供应商（找不到可输入新名称快速建档）" required>
+                <ArchiveSelect
+                  kind="supplier"
                   placeholder="搜索并选择供应商，信息自动带出"
                   value={supplierId}
                   onChange={onSelectSupplier}
-                  optionFilterProp="label"
-                  options={suppliers.map((s) => ({ label: s.name, value: s.id }))}
                 />
               </Form.Item>
               <Form.Item label="公司名称">
@@ -523,14 +629,11 @@ function PurchaseOrderCreatePage({
             <Divider />
             <Form layout="vertical">
               <Form.Item label="收货仓库（常用仓库）" required>
-                <Select
-                  showSearch
-                  allowClear
+                <ArchiveSelect
+                  kind="warehouse"
                   placeholder="选择常用仓库，收货信息自动带出"
                   value={warehouseId}
                   onChange={onSelectWarehouse}
-                  optionFilterProp="label"
-                  options={warehouses.map((w) => ({ label: w.name, value: w.id }))}
                 />
               </Form.Item>
               <Form.Item label="仓库地址">
@@ -598,6 +701,12 @@ function PurchaseOrderCreatePage({
                     value={item.productName}
                     onChange={(e) => updateItem(index, { productName: e.target.value })}
                   />
+                  {item.sourcePrNo && (
+                    <Tag color="blue" style={{ alignSelf: 'flex-start' }}>
+                      来源请购单 {item.sourcePrNo}
+                      {item.maxQuantity ? ` · 剩余可订 ${formatQty(item.maxQuantity)}` : ''}
+                    </Tag>
+                  )}
                 </Space>
               ),
             },
@@ -643,9 +752,13 @@ function PurchaseOrderCreatePage({
             },
             {
               title: '单位',
-              width: 80,
+              width: 110,
               render: (_, item, index) => (
-                <Input value={item.unit} onChange={(e) => updateItem(index, { unit: e.target.value })} />
+                <CreatableSelect
+                  typeCode="unit"
+                  value={item.unit}
+                  onChange={(v) => updateItem(index, { unit: v ?? 'kg' })}
+                />
               ),
             },
             {
@@ -764,14 +877,23 @@ function PurchaseOrderCreatePage({
   );
 }
 
-function PurchaseOrderDetailPage({ id, onBack }: { id: string; onBack: () => void }) {
+function PurchaseOrderDetailPage({
+  user,
+  id,
+  onBack,
+}: {
+  user: SessionUser;
+  id: string;
+  onBack: () => void;
+}) {
   const [order, setOrder] = useState<PurchaseOrder | null>(null);
 
-  useEffect(() => {
+  const reload = useCallback(() => {
     fetchPurchaseOrder(id)
       .then(setOrder)
       .catch((err) => void message.error(err instanceof Error ? err.message : '加载失败'));
   }, [id]);
+  useEffect(reload, [reload]);
 
   if (!order) {
     return (
@@ -783,6 +905,40 @@ function PurchaseOrderDetailPage({ id, onBack }: { id: string; onBack: () => voi
   }
 
   const statusMeta = STATUS_LABELS[order.status] ?? { label: order.status, color: 'default' };
+  const canSubmit = order.status === 'draft' && hasPerm(user, 'purchase:create');
+  const canCancel =
+    ['draft', 'submitted', 'confirmed'].includes(order.status) && hasPerm(user, 'purchase:cancel');
+
+  const doSubmit = async () => {
+    try {
+      const updated = await submitPurchaseOrder(order.id);
+      setOrder(updated);
+      void message.success('订单已提交，请购数量已占用');
+    } catch (err) {
+      void message.error(err instanceof Error ? err.message : '提交失败');
+    }
+  };
+
+  const doCancel = () => {
+    Modal.confirm({
+      title: `取消采购订单 ${order.poNo}？`,
+      content:
+        order.status === 'draft'
+          ? '草稿未占用请购数量，取消后不再显示为有效订单。'
+          : '该订单已占用请购数量，取消后将自动释放回请购单。',
+      okText: '确认取消订单',
+      cancelText: '返回',
+      onOk: async () => {
+        try {
+          const updated = await cancelPurchaseOrder(order.id);
+          setOrder(updated);
+          void message.success('订单已取消');
+        } catch (err) {
+          void message.error(err instanceof Error ? err.message : '取消失败');
+        }
+      },
+    });
+  };
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
@@ -791,6 +947,16 @@ function PurchaseOrderDetailPage({ id, onBack }: { id: string; onBack: () => voi
         extra={
           <Space>
             <Tag color={statusMeta.color}>{statusMeta.label}</Tag>
+            {canSubmit && (
+              <Button type="primary" onClick={() => void doSubmit()}>
+                提交订单
+              </Button>
+            )}
+            {canCancel && (
+              <Button danger onClick={doCancel}>
+                取消订单
+              </Button>
+            )}
             <Button onClick={() => window.print()}>打印 / 打印预览</Button>
             <Button onClick={onBack}>返回列表</Button>
           </Space>
@@ -806,6 +972,11 @@ function PurchaseOrderDetailPage({ id, onBack }: { id: string; onBack: () => voi
           <Descriptions.Item label="供应商">{order.sellerCompanyName ?? '—'}</Descriptions.Item>
           <Descriptions.Item label="收货仓库">{order.deliveryWarehouseName ?? '—'}</Descriptions.Item>
           <Descriptions.Item label="合计（含税）">{formatMoney(order.totalAmount)}</Descriptions.Item>
+          <Descriptions.Item label="来源">
+            {order.sourceType === 'pr'
+              ? '请购单'
+              : `无请购单来源${order.noPrReason ? `（${order.noPrReason}）` : ''}`}
+          </Descriptions.Item>
         </Descriptions>
         <Table
           style={{ marginTop: 16 }}
@@ -833,6 +1004,7 @@ function PurchaseOrderDetailPage({ id, onBack }: { id: string; onBack: () => voi
             { title: '含税单价', dataIndex: 'unitPriceTaxIncluded', align: 'right', render: (v: string) => formatMoney(v) },
             { title: '含税金额', dataIndex: 'amountTaxIncluded', align: 'right', render: (v: string) => formatMoney(v) },
             { title: '交货期', dataIndex: 'lineDeliveryDate', render: (v: string | null) => v ?? '—' },
+            { title: '来源请购单', dataIndex: 'sourcePrNo', render: (v: string | null) => v ?? '—' },
           ]}
         />
       </Card>

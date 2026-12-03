@@ -1,15 +1,34 @@
 import type {
   ApiResponse,
+  ApprovePurchaseRequisitionRequest,
+  AvailablePrLine,
+  CreateArchiveResult,
+  CreateDeliveryWarehouseRequest,
+  CreateDictionaryOptionRequest,
+  CreateDictionaryOptionResult,
+  CreateManufacturerRequest,
   CreatePurchaseOrderRequest,
+  CreatePurchaseRequisitionRequest,
+  CreateSupplierRequest,
   DeliveryWarehouse,
+  DictionaryOption,
+  DictionaryOptionCheckResult,
   LoginResponse,
+  Manufacturer,
+  OptionType,
   Paginated,
   PermissionView,
   Product,
   PurchaseOrder,
   PurchaseOrderListItem,
+  PurchaseRequisition,
+  PurchaseRequisitionListItem,
   RoleView,
   Supplier,
+  UpdateDeliveryWarehouseRequest,
+  UpdateDictionaryOptionRequest,
+  UpdateManufacturerRequest,
+  UpdateSupplierRequest,
   UserView,
 } from '@nexora/shared';
 
@@ -193,6 +212,201 @@ export async function createPurchaseOrder(
     headers: { 'Idempotency-Key': crypto.randomUUID() },
     body: JSON.stringify(input),
   });
+}
+
+export async function submitPurchaseOrder(id: string): Promise<PurchaseOrder> {
+  return apiFetch<PurchaseOrder>(`/api/v1/purchase-orders/${id}/submit`, { method: 'POST' });
+}
+
+export async function cancelPurchaseOrder(id: string): Promise<PurchaseOrder> {
+  return apiFetch<PurchaseOrder>(`/api/v1/purchase-orders/${id}/cancel`, { method: 'POST' });
+}
+
+// ------------------------------------------------------------- dictionaries
+export async function fetchOptionTypes(): Promise<OptionType[]> {
+  return apiFetch<OptionType[]>('/api/v1/option-types');
+}
+
+export async function updateOptionType(
+  code: string,
+  allowInlineCreate: boolean,
+): Promise<OptionType> {
+  return apiFetch<OptionType>(`/api/v1/option-types/${code}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ allowInlineCreate }),
+  });
+}
+
+export async function fetchDictionaryOptions(
+  typeCode: string,
+  status?: 'enabled' | 'disabled',
+): Promise<Paginated<DictionaryOption>> {
+  const statusQuery = status ? `&status=${status}` : '';
+  return apiFetch<Paginated<DictionaryOption>>(
+    `/api/v1/dictionaries/${typeCode}/options?page=1&pageSize=100${statusQuery}`,
+  );
+}
+
+export async function checkDictionaryOption(
+  typeCode: string,
+  label: string,
+): Promise<DictionaryOptionCheckResult> {
+  return apiFetch<DictionaryOptionCheckResult>(
+    `/api/v1/dictionaries/${typeCode}/options/check?label=${encodeURIComponent(label)}`,
+  );
+}
+
+export async function createDictionaryOption(
+  typeCode: string,
+  input: CreateDictionaryOptionRequest,
+): Promise<CreateDictionaryOptionResult> {
+  return apiFetch<CreateDictionaryOptionResult>(`/api/v1/dictionaries/${typeCode}/options`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function updateDictionaryOption(
+  typeCode: string,
+  id: string,
+  input: UpdateDictionaryOptionRequest,
+): Promise<DictionaryOption> {
+  return apiFetch<DictionaryOption>(`/api/v1/dictionaries/${typeCode}/options/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+}
+
+// ------------------------------------------------------- archive master data
+/** Maintenance view: every supplier, including disabled ones. */
+export async function fetchAllSuppliers(): Promise<Paginated<Supplier>> {
+  return apiFetch<Paginated<Supplier>>('/api/v1/suppliers?page=1&pageSize=100');
+}
+
+export async function createSupplier(
+  input: CreateSupplierRequest,
+): Promise<CreateArchiveResult<Supplier>> {
+  return apiFetch<CreateArchiveResult<Supplier>>('/api/v1/suppliers', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function updateSupplier(
+  id: string,
+  input: UpdateSupplierRequest,
+): Promise<Supplier> {
+  return apiFetch<Supplier>(`/api/v1/suppliers/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function fetchManufacturers(): Promise<Paginated<Manufacturer>> {
+  return apiFetch<Paginated<Manufacturer>>('/api/v1/manufacturers?page=1&pageSize=100');
+}
+
+export async function fetchEnabledManufacturers(): Promise<Paginated<Manufacturer>> {
+  return apiFetch<Paginated<Manufacturer>>(
+    '/api/v1/manufacturers?page=1&pageSize=100&status=enabled',
+  );
+}
+
+export async function createManufacturer(
+  input: CreateManufacturerRequest,
+): Promise<CreateArchiveResult<Manufacturer>> {
+  return apiFetch<CreateArchiveResult<Manufacturer>>('/api/v1/manufacturers', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function updateManufacturer(
+  id: string,
+  input: UpdateManufacturerRequest,
+): Promise<Manufacturer> {
+  return apiFetch<Manufacturer>(`/api/v1/manufacturers/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function fetchAllDeliveryWarehouses(): Promise<Paginated<DeliveryWarehouse>> {
+  return apiFetch<Paginated<DeliveryWarehouse>>(
+    '/api/v1/delivery-warehouses?page=1&pageSize=100',
+  );
+}
+
+export async function createDeliveryWarehouse(
+  input: CreateDeliveryWarehouseRequest,
+): Promise<CreateArchiveResult<DeliveryWarehouse>> {
+  return apiFetch<CreateArchiveResult<DeliveryWarehouse>>('/api/v1/delivery-warehouses', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function updateDeliveryWarehouse(
+  id: string,
+  input: UpdateDeliveryWarehouseRequest,
+): Promise<DeliveryWarehouse> {
+  return apiFetch<DeliveryWarehouse>(`/api/v1/delivery-warehouses/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+}
+
+// ------------------------------------------------------ purchase requisitions
+export async function fetchPurchaseRequisitions(): Promise<
+  Paginated<PurchaseRequisitionListItem>
+> {
+  return apiFetch<Paginated<PurchaseRequisitionListItem>>(
+    '/api/v1/purchase-requisitions?page=1&pageSize=100',
+  );
+}
+
+export async function fetchPurchaseRequisition(id: string): Promise<PurchaseRequisition> {
+  return apiFetch<PurchaseRequisition>(`/api/v1/purchase-requisitions/${id}`);
+}
+
+export async function createPurchaseRequisition(
+  input: CreatePurchaseRequisitionRequest,
+): Promise<PurchaseRequisition> {
+  return apiFetch<PurchaseRequisition>('/api/v1/purchase-requisitions', {
+    method: 'POST',
+    headers: { 'Idempotency-Key': crypto.randomUUID() },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function submitPurchaseRequisition(id: string): Promise<PurchaseRequisition> {
+  return apiFetch<PurchaseRequisition>(`/api/v1/purchase-requisitions/${id}/submit`, {
+    method: 'POST',
+  });
+}
+
+export async function approvePurchaseRequisition(
+  id: string,
+  input: ApprovePurchaseRequisitionRequest,
+): Promise<PurchaseRequisition> {
+  return apiFetch<PurchaseRequisition>(`/api/v1/purchase-requisitions/${id}/approve`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function closePrRemaining(
+  id: string,
+  itemId: string,
+): Promise<PurchaseRequisition> {
+  return apiFetch<PurchaseRequisition>(
+    `/api/v1/purchase-requisitions/${id}/items/${itemId}/close-remaining`,
+    { method: 'POST' },
+  );
+}
+
+export async function fetchAvailablePrLines(): Promise<AvailablePrLine[]> {
+  return apiFetch<AvailablePrLine[]>('/api/v1/purchase-requisitions/available-lines');
 }
 
 export async function fetchRoles(): Promise<RoleView[]> {

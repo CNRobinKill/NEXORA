@@ -24,9 +24,23 @@ const PERMISSION_NAMES: Record<string, string> = {
   'supplier:read': '查看供应商',
   'supplier:create': '创建供应商',
   'supplier:update': '修改供应商',
+  'supplier:disable': '停用供应商',
   'warehouse:read': '查看仓库',
   'warehouse:create': '创建仓库',
   'warehouse:update': '修改仓库',
+  'warehouse:disable': '停用仓库',
+  'manufacturer:read': '查看制造工厂',
+  'manufacturer:create': '创建制造工厂',
+  'manufacturer:update': '修改制造工厂',
+  'manufacturer:disable': '停用制造工厂',
+  'dictionary:read': '查看字典',
+  'dictionary:create': '创建字典选项',
+  'dictionary:update': '修改字典选项',
+  'purchase_requisition:view': '查看请购单',
+  'purchase_requisition:create': '创建请购单',
+  'purchase_requisition:submit': '提交请购单',
+  'purchase_requisition:approve': '审核请购单',
+  'purchase:cancel': '取消采购订单',
   'inventory:read': '查看库存',
   'inventory:adjust': '库存调整（旧码）',
   'purchase:read': '查看采购（旧码）',
@@ -98,6 +112,72 @@ export const DELIVERY_WAREHOUSE_SEEDS: DeliveryWarehouseSeed[] = [
   },
 ];
 
+/**
+ * Dictionary seeds (design 2026-12-04 §2): the value-only option categories
+ * and their starting options — the values the PO form previously hardcoded
+ * (PAYMENT_TERMS_OPTIONS / INCOTERMS_OPTIONS / the RMB·USD·EUR list), plus
+ * units and packaging forms. Seeded idempotently by MigrationService:
+ * types refresh name/permission only (an admin's allow_inline_create
+ * toggle is never overwritten), options are insert-only.
+ */
+export interface DictionaryTypeSeed {
+  code: string;
+  name: string;
+  createPermission: string;
+  sortOrder: number;
+}
+
+export const DICTIONARY_TYPE_SEEDS: DictionaryTypeSeed[] = [
+  { code: 'currency', name: '币种', createPermission: 'dictionary:create', sortOrder: 1 },
+  { code: 'payment_terms', name: '付款方式', createPermission: 'dictionary:create', sortOrder: 2 },
+  { code: 'incoterms', name: '交货方式', createPermission: 'dictionary:create', sortOrder: 3 },
+  { code: 'unit', name: '单位', createPermission: 'dictionary:create', sortOrder: 4 },
+  { code: 'packaging', name: '包装形式', createPermission: 'dictionary:create', sortOrder: 5 },
+];
+
+export const DICTIONARY_OPTION_SEEDS: Record<string, string[]> = {
+  currency: ['RMB', 'USD', 'EUR', 'HKD', 'JPY'],
+  payment_terms: ['票到发货', '款到发货', '先款后货', '当月结', '月结30天', '现金+银承', '银承'],
+  incoterms: ['DDP 买方指定仓库', 'DDP', 'DAP', 'FOB', 'EXW', 'CIF'],
+  unit: ['kg', 't', 'L', '张', '卷', '桶', '箱', '包', 'm', '㎡', '件'],
+  packaging: ['220kg/drum', '25kg/bag', '200kg/drum', '散装'],
+};
+
+/** Archive option categories and the permission code that creates their records. */
+export const ARCHIVE_TYPE_SEEDS: DictionaryTypeSeed[] = [
+  { code: 'supplier', name: '供应商', createPermission: 'supplier:create', sortOrder: 11 },
+  { code: 'manufacturer', name: '制造工厂', createPermission: 'manufacturer:create', sortOrder: 12 },
+  { code: 'warehouse', name: '收货仓库', createPermission: 'warehouse:create', sortOrder: 13 },
+  { code: 'product', name: '物料/产品', createPermission: 'product:create', sortOrder: 14 },
+];
+
+/**
+ * One-time grant (design 2026-12-04 rollout): the purchase role receives
+ * the new module's codes on existing deployments exactly once (recorded
+ * in seed_grants); later UI re-assignments are never overwritten.
+ */
+export const PURCHASE_ROLE_NEW_CODES_GRANT = {
+  key: '20261204_pr_dictionary_masterdata_purchase_role',
+  roleCode: 'purchase',
+  codes: [
+    'purchase_requisition:view',
+    'purchase_requisition:create',
+    'purchase_requisition:submit',
+    'purchase:cancel',
+    'dictionary:read',
+    'dictionary:create',
+    'dictionary:update',
+    'supplier:disable',
+    'warehouse:create',
+    'warehouse:update',
+    'warehouse:disable',
+    'manufacturer:read',
+    'manufacturer:create',
+    'manufacturer:update',
+    'manufacturer:disable',
+  ],
+} as const;
+
 export interface PermissionSeed {
   code: string;
   name: string;
@@ -136,6 +216,12 @@ export const ROLE_SEEDS: RoleSeed[] = [
       P.MATERIAL_VIEW, P.BOM_VIEW, P.STOCK_VIEW, P.DASHBOARD_PROCUREMENT,
       P.PRODUCT_READ, P.SUPPLIER_READ, P.SUPPLIER_CREATE, P.SUPPLIER_UPDATE,
       P.WORKORDER_CREATE, P.WORKORDER_EDIT,
+      P.PURCHASE_REQUISITION_VIEW, P.PURCHASE_REQUISITION_CREATE,
+      P.PURCHASE_REQUISITION_SUBMIT, P.PURCHASE_CANCEL,
+      P.DICTIONARY_READ, P.DICTIONARY_CREATE, P.DICTIONARY_UPDATE,
+      P.SUPPLIER_DISABLE, P.WAREHOUSE_CREATE, P.WAREHOUSE_UPDATE, P.WAREHOUSE_DISABLE,
+      P.MANUFACTURER_READ, P.MANUFACTURER_CREATE, P.MANUFACTURER_UPDATE,
+      P.MANUFACTURER_DISABLE,
     ],
   },
   {

@@ -17,3 +17,18 @@ export interface BaseDocument extends BaseEntity {
 
 export const entityStatusSchema = z.enum(['enabled', 'disabled']);
 export type EntityStatus = z.infer<typeof entityStatusSchema>;
+
+/**
+ * Normalized form of a dropdown option / master-data name, used for the
+ * duplicate check before an inline creation (design 2026-12-04 §2.2):
+ * trims, converts full-width ASCII to half-width, collapses whitespace and
+ * lowercases Latin letters — so "ＲＭＢ", " RMB " and "rmb" are one option.
+ */
+export function normalizeOptionName(value: string): string {
+  return value
+    .trim()
+    .replace(/[！-～]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
+    .replace(/　/g, ' ')
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+}
