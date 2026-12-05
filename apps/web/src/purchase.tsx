@@ -13,14 +13,15 @@ import {
   Row,
   Select,
   Space,
-  Table,
   Tag,
   Typography,
   message,
 } from 'antd';
 import {
   amountInWords,
+  buildPoRemarks,
   BUYER_DEFAULT,
+  GENERAL_TERMS,
   multiplyQuantityPrice,
   QUALITY_DOCS_OPTIONS,
   sumMoney,
@@ -33,6 +34,7 @@ import {
 import {
   cancelPurchaseOrder,
   createPurchaseOrder,
+  downloadPurchaseOrderPdf,
   fetchAvailablePrLines,
   fetchProducts,
   fetchPurchaseOrder,
@@ -41,8 +43,14 @@ import {
   type SessionUser,
 } from './api';
 import { ArchiveSelect, CreatableSelect } from './creatable-select';
+import { DataTable, TableEditor } from './table-editor';
 
-const { Title, Text, Paragraph } = Typography;
+const { Text, Paragraph } = Typography;
+
+// Kept for compatibility: the canonical copies now live in @nexora/shared
+// (the API's PDF generator uses the same wording).
+export { GENERAL_TERMS };
+export const buildRemarks = buildPoRemarks;
 
 export function hasPerm(user: SessionUser | null, code: string): boolean {
   return !!user && user.permissions.includes(code);
@@ -96,40 +104,6 @@ export function packageConversion(packaging: string | undefined, quantity: strin
     : pieces.toLocaleString('zh-CN', { maximumFractionDigits: 2 });
   return `≈ ${piecesText} ${container}`;
 }
-
-/** The three template remarks printed on the PO; line 3 is composed from the warehouse fields. */
-export function buildRemarks(order: {
-  taxRate: string;
-  deliveryWarehouseAddress?: string | null;
-  deliveryConsigneeCompany?: string | null;
-  deliveryConsigneeName?: string | null;
-  deliveryConsigneePhone?: string | null;
-  remarksCustom?: string | null;
-}): string[] {
-  const tax = Number(order.taxRate);
-  const taxText = Number.isFinite(tax) ? String(tax) : order.taxRate;
-  const remarks = [
-    `价格含增值税${taxText}%。`,
-    '卖方负责运输并送货至买方指定仓库（含运费），货物交付前的一切费用及风险由卖方承担。',
-  ];
-  if (order.deliveryWarehouseAddress) {
-    remarks.push(
-      `买方指定送货仓库地址及联系人：${order.deliveryWarehouseAddress}，${order.deliveryConsigneeCompany ?? ''}，收货人：${order.deliveryConsigneeName ?? ''}（${order.deliveryConsigneePhone ?? ''}）`,
-    );
-  }
-  if (order.remarksCustom) remarks.push(order.remarksCustom);
-  return remarks;
-}
-
-export const GENERAL_TERMS: string[] = [
-  '质量要求 Quality Requirements：所供产品必须符合双方确认的技术规格书及行业标准。卖方须随货提供原厂COA（分析证书）、MSDS（安全数据表）及必要的检测报告。树脂类产品需注明固含量、粘度、色度等关键指标。',
-  '包装与运输 Packaging & Transport：包装须牢固、防漏、符合危险化学品运输及储存要求（如适用）。包装上应清晰标注产品名称、规格、批号、生产日期、净重及危险标识。',
-  '验收与索赔 Inspection & Claims：买方有权在收货后7个工作日内进行抽样检验。如产品不符合约定质量标准，买方有权拒收、退货或要求换货，由此产生的费用由卖方承担。',
-  '付款与发票 Payment & Invoice：付款条件以本订单约定为准。卖方须按买方要求开具符合税务规定的专用增值税发票。',
-  '知识产权与保密 IP & Confidentiality：双方应对交易中获悉的商业秘密予以保密。卖方保证所供产品不侵犯第三方知识产权。',
-  '不可抗力 Force Majeure：因不可抗力导致无法履行合同的，受影响方应及时通知对方并提供证明，双方协商解决。',
-  '争议解决 Dispute Resolution：因本合同引起的争议，双方应友好协商解决；协商不成的，提交合同签订地有管辖权的人民法院诉讼解决。',
-];
 
 type View = { kind: 'list' } | { kind: 'create' } | { kind: 'detail'; id: string };
 
@@ -200,7 +174,7 @@ function PurchaseOrderListPage({
         ) : undefined
       }
     >
-      <Table
+      <DataTable
         rowKey="id"
         loading={loading}
         dataSource={rows}
@@ -208,20 +182,33 @@ function PurchaseOrderListPage({
           {
             title: 'PO 编号',
             dataIndex: 'poNo',
+            width: 150,
             render: (v: string, record) => <a onClick={() => onOpen(record.id)}>{v}</a>,
           },
-          { title: '订单日期', dataIndex: 'orderDate' },
-          { title: '供应商', dataIndex: 'sellerCompanyName', render: (v: string | null) => v ?? '—' },
+          { title: '订单日期', dataIndex: 'orderDate', width: 110 },
+          {
+            title: '供应商',
+            dataIndex: 'sellerCompanyName',
+            width: 240,
+            render: (v: string | null) => v ?? '—',
+          },
           {
             title: '合计金额（含税）',
             dataIndex: 'totalAmount',
+            width: 150,
             align: 'right',
             render: (v: string) => formatMoney(v),
           },
-          { title: '预计交货期', dataIndex: 'expectedDeliveryDate', render: (v: string | null) => v ?? '—' },
+          {
+            title: '预计交货期',
+            dataIndex: 'expectedDeliveryDate',
+            width: 120,
+            render: (v: string | null) => v ?? '—',
+          },
           {
             title: '状态',
             dataIndex: 'status',
+            width: 100,
             render: (v: string) => {
               const meta = STATUS_LABELS[v] ?? { label: v, color: 'default' };
               return <Tag color={meta.color}>{meta.label}</Tag>;
@@ -289,7 +276,11 @@ function PurchaseOrderCreatePage({
   const [warehouseId, setWarehouseId] = useState<string | undefined>(undefined);
   const [delivery, setDelivery] = useState({ address: '', company: '', name: '', phone: '' });
 
-  const [items, setItems] = useState<ItemDraft[]>([emptyItem()]);
+  const [items, setItems] = useState<ItemDraft[]>([]);
+  // TableEditor pattern (design 2026-12-06 §1): inputs live in the editor
+  // area above the read-only items table; the draft is the editor's model.
+  const [itemDraft, setItemDraft] = useState<ItemDraft>(emptyItem());
+  const [editorKey, setEditorKey] = useState(0);
   const [remarksCustom, setRemarksCustom] = useState('');
   const [qualityDocs, setQualityDocs] = useState<string[]>(['COA', 'MSDS']);
 
@@ -358,10 +349,9 @@ function PurchaseOrderCreatePage({
         });
       return [...sourced, ...manual];
     });
-  };
-
-  const updateItem = (index: number, patch: Partial<ItemDraft>) => {
-    setItems((prev) => prev.map((item, i) => (i === index ? { ...item, ...patch } : item)));
+    // The item list was rebuilt externally: reset the editor to 新增 mode.
+    setItemDraft(emptyItem());
+    setEditorKey((k) => k + 1);
   };
 
   const lineAmount = (item: ItemDraft): string | null => {
@@ -481,30 +471,47 @@ function PurchaseOrderCreatePage({
             当前没有可用的已审核请购行（只有审核通过、未采满、未关闭的请购行会出现在这里）。
           </Paragraph>
         ) : (
-          <Table
-            size="small"
-            rowKey="prItemId"
-            pagination={false}
-            dataSource={availableLines}
-            rowSelection={{
-              selectedRowKeys: selectedPrItemIds,
-              onChange: (keys) => onPickPrLines(keys as string[]),
-            }}
-            columns={[
-              { title: '请购单号', dataIndex: 'prNo' },
-              { title: '申请日期', dataIndex: 'requestDate' },
-              { title: '产品名称', dataIndex: 'productName' },
-              { title: '规格型号/等级', dataIndex: 'specGrade', render: (v: string | null) => v ?? '—' },
-              { title: '制造工厂', dataIndex: 'manufacturerName', render: (v: string | null) => v ?? '—' },
-              {
-                title: '请购 / 已订 / 剩余',
-                render: (_: unknown, line: AvailablePrLine) =>
-                  `${formatQty(line.quantityRequested)} / ${formatQty(line.quantityOrdered)} / ${formatQty(line.quantityRemaining)} ${line.unit}`,
-              },
-              { title: '需求日期', dataIndex: 'needDate', render: (v: string | null) => v ?? '—' },
-            ]}
-            style={{ marginBottom: hasPrSource ? 0 : 12 }}
-          />
+          <div style={{ marginBottom: hasPrSource ? 0 : 12 }}>
+            <DataTable
+              size="small"
+              rowKey="prItemId"
+              pagination={false}
+              dataSource={availableLines}
+              rowSelection={{
+                selectedRowKeys: selectedPrItemIds,
+                onChange: (keys) => onPickPrLines(keys as string[]),
+              }}
+              columns={[
+                { title: '请购单号', dataIndex: 'prNo', width: 140 },
+                { title: '申请日期', dataIndex: 'requestDate', width: 110 },
+                { title: '产品名称', dataIndex: 'productName', width: 180 },
+                {
+                  title: '规格型号/等级',
+                  dataIndex: 'specGrade',
+                  width: 140,
+                  render: (v: string | null) => v ?? '—',
+                },
+                {
+                  title: '制造工厂',
+                  dataIndex: 'manufacturerName',
+                  width: 150,
+                  render: (v: string | null) => v ?? '—',
+                },
+                {
+                  title: '请购 / 已订 / 剩余',
+                  width: 210,
+                  render: (_: unknown, line: AvailablePrLine) =>
+                    `${formatQty(line.quantityRequested)} / ${formatQty(line.quantityOrdered)} / ${formatQty(line.quantityRemaining)} ${line.unit}`,
+                },
+                {
+                  title: '需求日期',
+                  dataIndex: 'needDate',
+                  width: 110,
+                  render: (v: string | null) => v ?? '—',
+                },
+              ]}
+            />
+          </div>
         )}
         {!hasPrSource && (
           <Form layout="vertical" style={{ marginBottom: 0 }}>
@@ -661,48 +668,149 @@ function PurchaseOrderCreatePage({
         </Col>
       </Row>
 
-      <Card
-        title="订购明细"
-        extra={
-          <Button onClick={() => setItems((prev) => [...prev, emptyItem()])}>添加一行</Button>
-        }
-      >
-        <Table
-          rowKey={(_, index) => String(index)}
-          pagination={false}
-          dataSource={items}
+      <Card title="订购明细">
+        <TableEditor<ItemDraft>
+          key={editorKey}
+          title="明细行"
+          rows={items}
+          onRowsChange={setItems}
+          draft={itemDraft}
+          onDraftChange={setItemDraft}
+          emptyDraft={emptyItem}
+          validate={(d) => {
+            const problems: string[] = [];
+            if (!d.productName.trim()) problems.push('产品名称必填');
+            if (!(Number(d.quantity) > 0)) problems.push('数量必须 > 0');
+            if (d.unitPriceTaxIncluded && !(Number(d.unitPriceTaxIncluded) > 0)) {
+              problems.push('含税单价必须 > 0');
+            }
+            if (d.sourcePrItemId && d.maxQuantity && Number(d.quantity) > Number(d.maxQuantity)) {
+              problems.push(
+                `数量 ${d.quantity} 超过请购单 ${d.sourcePrNo} 剩余可订量 ${d.maxQuantity}`,
+              );
+            }
+            return problems;
+          }}
+          summarize={(row) =>
+            `${row.productName || '（未命名产品）'} × ${row.quantity || '0'} ${row.unit}` +
+            (row.unitPriceTaxIncluded ? `，含税单价 ${row.unitPriceTaxIncluded}` : '')
+          }
+          renderEditor={(d, patch) => (
+            <Form layout="vertical">
+              <Row gutter={12}>
+                <Col span={8}>
+                  <Form.Item label="产品（从物料中选择，可选）">
+                    <Select
+                      allowClear
+                      showSearch
+                      placeholder="选择后自动带出名称/规格/单位"
+                      value={d.productId}
+                      optionFilterProp="label"
+                      options={products.map((p) => ({ label: `${p.name}（${p.sku}）`, value: p.id }))}
+                      onChange={(id) => {
+                        const product = products.find((p) => p.id === id);
+                        patch({
+                          productId: id,
+                          productName: product?.name ?? d.productName,
+                          specGrade: product?.spec ?? d.specGrade,
+                          unit: product?.unit ?? d.unit,
+                        });
+                      }}
+                      style={{ width: '100%' }}
+                    />
+                  </Form.Item>
+                </Col>
+                <Col span={8}>
+                  <Form.Item label="产品名称" required>
+                    <Input
+                      placeholder="产品名称"
+                      value={d.productName}
+                      onChange={(e) => patch({ productName: e.target.value })}
+                    />
+                  </Form.Item>
+                </Col>
+                <Col span={8}>
+                  <Form.Item label="规格型号/等级">
+                    <Input value={d.specGrade} onChange={(e) => patch({ specGrade: e.target.value })} />
+                  </Form.Item>
+                </Col>
+                <Col span={5}>
+                  <Form.Item label="CAS号">
+                    <Input value={d.casNo} onChange={(e) => patch({ casNo: e.target.value })} />
+                  </Form.Item>
+                </Col>
+                <Col span={5}>
+                  <Form.Item label="包装">
+                    <Input
+                      placeholder="如 220kg/drum"
+                      value={d.packaging}
+                      onChange={(e) => patch({ packaging: e.target.value })}
+                    />
+                  </Form.Item>
+                </Col>
+                <Col span={5}>
+                  <Form.Item label="数量" required>
+                    <Input value={d.quantity} onChange={(e) => patch({ quantity: e.target.value })} />
+                    <Text type="secondary" style={{ fontSize: 12 }}>
+                      {packageConversion(d.packaging, d.quantity) ?? ''}
+                    </Text>
+                  </Form.Item>
+                </Col>
+                <Col span={4}>
+                  <Form.Item label="单位">
+                    <CreatableSelect
+                      typeCode="unit"
+                      value={d.unit}
+                      onChange={(v) => patch({ unit: v ?? 'kg' })}
+                    />
+                  </Form.Item>
+                </Col>
+                <Col span={5}>
+                  <Form.Item label="含税单价">
+                    <Input
+                      value={d.unitPriceTaxIncluded}
+                      onChange={(e) => patch({ unitPriceTaxIncluded: e.target.value })}
+                    />
+                  </Form.Item>
+                </Col>
+                <Col span={5}>
+                  <Form.Item label="含税金额（自动）">
+                    <Input value={lineAmount(d) ? formatMoney(lineAmount(d) as string) : '—'} disabled />
+                  </Form.Item>
+                </Col>
+                <Col span={5}>
+                  <Form.Item label="交货期">
+                    <Input
+                      type="date"
+                      value={d.lineDeliveryDate}
+                      onChange={(e) => patch({ lineDeliveryDate: e.target.value })}
+                    />
+                  </Form.Item>
+                </Col>
+                {d.sourcePrNo && (
+                  <Col span={9}>
+                    <Form.Item label="来源">
+                      <Tag color="blue">
+                        来源请购单 {d.sourcePrNo}
+                        {d.maxQuantity ? ` · 剩余可订 ${formatQty(d.maxQuantity)}` : ''}
+                      </Tag>
+                    </Form.Item>
+                  </Col>
+                )}
+              </Row>
+            </Form>
+          )}
           columns={[
             { title: '序号', width: 50, render: (_, __, index) => index + 1 },
             {
               title: '产品名称',
-              width: 220,
-              render: (_, item, index) => (
-                <Space direction="vertical" size={4} style={{ width: '100%' }}>
-                  <Select
-                    allowClear
-                    showSearch
-                    placeholder="从物料中选择（可选）"
-                    value={item.productId}
-                    optionFilterProp="label"
-                    options={products.map((p) => ({ label: `${p.name}（${p.sku}）`, value: p.id }))}
-                    onChange={(id) => {
-                      const product = products.find((p) => p.id === id);
-                      updateItem(index, {
-                        productId: id,
-                        productName: product?.name ?? item.productName,
-                        specGrade: product?.spec ?? item.specGrade,
-                        unit: product?.unit ?? item.unit,
-                      });
-                    }}
-                    style={{ width: '100%' }}
-                  />
-                  <Input
-                    placeholder="产品名称"
-                    value={item.productName}
-                    onChange={(e) => updateItem(index, { productName: e.target.value })}
-                  />
+              width: 200,
+              ellipsis: false,
+              render: (_, item) => (
+                <Space direction="vertical" size={2}>
+                  <span>{item.productName || '—'}</span>
                   {item.sourcePrNo && (
-                    <Tag color="blue" style={{ alignSelf: 'flex-start' }}>
+                    <Tag color="blue">
                       来源请购单 {item.sourcePrNo}
                       {item.maxQuantity ? ` · 剩余可订 ${formatQty(item.maxQuantity)}` : ''}
                     </Tag>
@@ -710,108 +818,41 @@ function PurchaseOrderCreatePage({
                 </Space>
               ),
             },
-            {
-              title: '规格型号/等级',
-              width: 150,
-              render: (_, item, index) => (
-                <Input value={item.specGrade} onChange={(e) => updateItem(index, { specGrade: e.target.value })} />
-              ),
-            },
-            {
-              title: 'CAS号',
-              width: 110,
-              render: (_, item, index) => (
-                <Input value={item.casNo} onChange={(e) => updateItem(index, { casNo: e.target.value })} />
-              ),
-            },
-            {
-              title: '包装',
-              width: 130,
-              render: (_, item, index) => (
-                <Input
-                  placeholder="如 220kg/drum"
-                  value={item.packaging}
-                  onChange={(e) => updateItem(index, { packaging: e.target.value })}
-                />
-              ),
-            },
+            { title: '规格型号/等级', width: 140, render: (_, item) => item.specGrade || '—' },
+            { title: 'CAS号', width: 100, render: (_, item) => item.casNo || '—' },
+            { title: '包装', width: 120, render: (_, item) => item.packaging || '—' },
             {
               title: '数量',
-              width: 140,
-              render: (_, item, index) => (
-                <Space direction="vertical" size={0} style={{ width: '100%' }}>
-                  <Input
-                    value={item.quantity}
-                    onChange={(e) => updateItem(index, { quantity: e.target.value })}
-                  />
-                  <Text type="secondary" style={{ fontSize: 12 }}>
+              width: 120,
+              align: 'right',
+              ellipsis: false,
+              render: (_, item) => (
+                <span>
+                  {item.quantity ? formatQty(item.quantity) : '—'}
+                  <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
                     {packageConversion(item.packaging, item.quantity) ?? ''}
                   </Text>
-                </Space>
+                </span>
               ),
             },
-            {
-              title: '单位',
-              width: 110,
-              render: (_, item, index) => (
-                <CreatableSelect
-                  typeCode="unit"
-                  value={item.unit}
-                  onChange={(v) => updateItem(index, { unit: v ?? 'kg' })}
-                />
-              ),
-            },
+            { title: '单位', width: 70, render: (_, item) => item.unit },
             {
               title: '含税单价',
-              width: 120,
-              render: (_, item, index) => (
-                <Input
-                  value={item.unitPriceTaxIncluded}
-                  onChange={(e) => updateItem(index, { unitPriceTaxIncluded: e.target.value })}
-                />
-              ),
+              width: 110,
+              align: 'right',
+              render: (_, item) =>
+                item.unitPriceTaxIncluded ? formatMoney(item.unitPriceTaxIncluded) : '—',
             },
             {
               title: '含税金额',
-              width: 130,
+              width: 120,
               align: 'right',
               render: (_, item) => {
                 const amount = lineAmount(item);
                 return amount ? formatMoney(amount) : '—';
               },
             },
-            {
-              title: '交货期',
-              width: 150,
-              render: (_, item, index) => (
-                <Input
-                  type="date"
-                  value={item.lineDeliveryDate}
-                  onChange={(e) => updateItem(index, { lineDeliveryDate: e.target.value })}
-                />
-              ),
-            },
-            {
-              title: '操作',
-              width: 110,
-              render: (_, __, index) => (
-                <Space>
-                  <Button
-                    size="small"
-                    onClick={() => setItems((prev) => [...prev.slice(0, index + 1), { ...prev[index] }, ...prev.slice(index + 1)])}
-                  >
-                    复制
-                  </Button>
-                  <Button
-                    size="small"
-                    danger
-                    onClick={() => setItems((prev) => prev.filter((_, i) => i !== index))}
-                  >
-                    删除
-                  </Button>
-                </Space>
-              ),
-            },
+            { title: '交货期', width: 110, render: (_, item) => item.lineDeliveryDate || '—' },
           ]}
         />
       </Card>
@@ -957,7 +998,15 @@ function PurchaseOrderDetailPage({
                 取消订单
               </Button>
             )}
-            <Button onClick={() => window.print()}>打印 / 打印预览</Button>
+            <Button
+              onClick={() =>
+                void downloadPurchaseOrderPdf(order.id, order.poNo).catch((err) =>
+                  message.error(err instanceof Error ? err.message : '下载失败'),
+                )
+              }
+            >
+              下载 PDF
+            </Button>
             <Button onClick={onBack}>返回列表</Button>
           </Space>
         }
@@ -978,225 +1027,72 @@ function PurchaseOrderDetailPage({
               : `无请购单来源${order.noPrReason ? `（${order.noPrReason}）` : ''}`}
           </Descriptions.Item>
         </Descriptions>
-        <Table
-          style={{ marginTop: 16 }}
-          rowKey="id"
-          pagination={false}
-          dataSource={order.items}
-          columns={[
-            { title: '序号', dataIndex: 'lineNo', width: 60 },
-            { title: '产品名称', dataIndex: 'productName' },
-            { title: '规格型号/等级', dataIndex: 'specGrade', render: (v: string | null) => v ?? '—' },
-            { title: '包装', dataIndex: 'packaging', render: (v: string | null) => v ?? '—' },
-            {
-              title: '数量',
-              dataIndex: 'quantity',
-              align: 'right',
-              render: (v: string, record) => (
-                <span>
-                  {formatQty(v)} {record.unit}
-                  <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
-                    {packageConversion(record.packaging ?? undefined, v) ?? ''}
-                  </Text>
-                </span>
-              ),
-            },
-            { title: '含税单价', dataIndex: 'unitPriceTaxIncluded', align: 'right', render: (v: string) => formatMoney(v) },
-            { title: '含税金额', dataIndex: 'amountTaxIncluded', align: 'right', render: (v: string) => formatMoney(v) },
-            { title: '交货期', dataIndex: 'lineDeliveryDate', render: (v: string | null) => v ?? '—' },
-            { title: '来源请购单', dataIndex: 'sourcePrNo', render: (v: string | null) => v ?? '—' },
-          ]}
-        />
-      </Card>
-
-      <Card title="打印预览（A4 采购订单版式）">
-        <PrintPreview order={order} />
+        <div style={{ marginTop: 16 }}>
+          <DataTable
+            rowKey="id"
+            pagination={false}
+            dataSource={order.items}
+            columns={[
+              { title: '序号', dataIndex: 'lineNo', width: 60 },
+              { title: '产品名称', dataIndex: 'productName', width: 180 },
+              {
+                title: '规格型号/等级',
+                dataIndex: 'specGrade',
+                width: 140,
+                render: (v: string | null) => v ?? '—',
+              },
+              {
+                title: '包装',
+                dataIndex: 'packaging',
+                width: 110,
+                render: (v: string | null) => v ?? '—',
+              },
+              {
+                title: '数量',
+                dataIndex: 'quantity',
+                width: 120,
+                align: 'right',
+                ellipsis: false,
+                render: (v: string, record) => (
+                  <span>
+                    {formatQty(v)} {record.unit}
+                    <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                      {packageConversion(record.packaging ?? undefined, v) ?? ''}
+                    </Text>
+                  </span>
+                ),
+              },
+              {
+                title: '含税单价',
+                dataIndex: 'unitPriceTaxIncluded',
+                width: 110,
+                align: 'right',
+                render: (v: string) => formatMoney(v),
+              },
+              {
+                title: '含税金额',
+                dataIndex: 'amountTaxIncluded',
+                width: 120,
+                align: 'right',
+                render: (v: string) => formatMoney(v),
+              },
+              {
+                title: '交货期',
+                dataIndex: 'lineDeliveryDate',
+                width: 110,
+                render: (v: string | null) => v ?? '—',
+              },
+              {
+                title: '来源请购单',
+                dataIndex: 'sourcePrNo',
+                width: 130,
+                render: (v: string | null) => v ?? '—',
+              },
+            ]}
+          />
+        </div>
       </Card>
     </Space>
   );
 }
 
-function PrintPreview({ order }: { order: PurchaseOrder }) {
-  const remarks = buildRemarks(order);
-  const displayDate = (value: string | null) =>
-    value ? value.split('-').join('/') : '';
-  return (
-    <>
-      <style>{`
-        @media print {
-          body * { visibility: hidden; }
-          #po-print-area, #po-print-area * { visibility: visible; }
-          #po-print-area { position: absolute; left: 0; top: 0; width: 100%; }
-        }
-      `}</style>
-      <div
-        id="po-print-area"
-        style={{
-          background: '#fff',
-          color: '#000',
-          padding: 32,
-          maxWidth: 820,
-          margin: '0 auto',
-          fontSize: 13,
-          lineHeight: 1.6,
-          border: '1px solid #d9d9d9',
-        }}
-      >
-        <Title level={3} style={{ textAlign: 'center', margin: 0 }}>
-          采购订单
-        </Title>
-        <Title level={4} style={{ textAlign: 'center', marginTop: 0 }}>
-          PURCHASE ORDER
-        </Title>
-        <table style={{ width: '100%', borderCollapse: 'collapse' }} border={1} cellPadding={6}>
-          <tbody>
-            <tr>
-              <td style={{ width: '18%' }}>采购订单编号 PO No.</td>
-              <td style={{ width: '32%' }}>{order.poNo}</td>
-              <td style={{ width: '18%' }}>订单日期 Date</td>
-              <td>{order.orderDate}</td>
-            </tr>
-            <tr>
-              <td>币种 Currency</td>
-              <td>{order.currency}</td>
-              <td>交货方式 Incoterms</td>
-              <td>{order.incoterms ?? ''}</td>
-            </tr>
-            <tr>
-              <td>付款方式 Payment</td>
-              <td>{order.paymentTerms ?? ''}</td>
-              <td>预计交货期 Delivery</td>
-              <td>{displayDate(order.expectedDeliveryDate)}</td>
-            </tr>
-          </tbody>
-        </table>
-
-        <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: 12 }} border={1} cellPadding={6}>
-          <thead>
-            <tr>
-              <th style={{ width: '50%' }}>买方信息 BUYER</th>
-              <th>卖方信息 SELLER</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td>
-                公司名称 Company：{order.buyerCompanyName}
-                <br />
-                地址 Address：{order.buyerAddress ?? ''}
-                <br />
-                联系人 Contact：{order.buyerContactName ?? ''}
-                <br />
-                电话 / 邮箱 Tel/Email：{order.buyerContactPhone ?? ''}
-                {order.buyerContactEmail ? ` / ${order.buyerContactEmail}` : ''}
-              </td>
-              <td>
-                公司名称 Company：{order.sellerCompanyName ?? ''}
-                <br />
-                地址 Address：{order.sellerAddress ?? ''}
-                <br />
-                联系人 Contact：{order.sellerContactName ?? ''}
-                <br />
-                电话 / 邮箱 Tel/Email：{order.sellerContactPhone ?? ''}
-                {order.sellerContactEmail ? ` / ${order.sellerContactEmail}` : ''}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-
-        <Paragraph strong style={{ marginTop: 16, marginBottom: 4 }}>
-          订购明细 Order Details
-        </Paragraph>
-        <table style={{ width: '100%', borderCollapse: 'collapse' }} border={1} cellPadding={6}>
-          <thead>
-            <tr>
-              <th>序号</th>
-              <th>产品名称 Product Name</th>
-              <th>规格型号/等级 Spec/Grade</th>
-              <th>CAS号</th>
-              <th>包装 Packaging</th>
-              <th>数量 Qty</th>
-              <th>单位 Unit</th>
-              <th>含税单价 Unit Price</th>
-              <th>含税金额 Amount</th>
-              <th>交货期 Delivery</th>
-            </tr>
-          </thead>
-          <tbody>
-            {order.items.map((item) => (
-              <tr key={item.id}>
-                <td>{item.lineNo}</td>
-                <td>{item.productName}</td>
-                <td>{item.specGrade ?? ''}</td>
-                <td>{item.casNo ?? '-'}</td>
-                <td>{item.packaging ?? ''}</td>
-                <td style={{ textAlign: 'right' }}>{formatQty(item.quantity)}</td>
-                <td>{item.unit}</td>
-                <td style={{ textAlign: 'right' }}>{formatMoney(item.unitPriceTaxIncluded)}</td>
-                <td style={{ textAlign: 'right' }}>{formatMoney(item.amountTaxIncluded)}</td>
-                <td>{displayDate(item.lineDeliveryDate)}</td>
-              </tr>
-            ))}
-            <tr>
-              <td />
-              <td>以下空白</td>
-              <td colSpan={8} />
-            </tr>
-            <tr>
-              <td colSpan={7} style={{ textAlign: 'right' }}>
-                人民币合计 RMB Total Amount
-              </td>
-              <td colSpan={3} style={{ textAlign: 'right' }}>
-                {formatMoney(order.totalAmount)}
-              </td>
-            </tr>
-            <tr>
-              <td colSpan={7} style={{ textAlign: 'right' }}>
-                大写
-              </td>
-              <td colSpan={3} style={{ textAlign: 'right' }}>
-                {order.totalAmountInWords}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-
-        <Paragraph strong style={{ marginTop: 16, marginBottom: 4 }}>
-          备注 Remarks：
-        </Paragraph>
-        {remarks.map((line, i) => (
-          <Paragraph key={i} style={{ marginBottom: 2 }}>
-            {i + 1}. {line}
-          </Paragraph>
-        ))}
-
-        <Paragraph strong style={{ marginTop: 16, marginBottom: 4 }}>
-          通用条款 General Terms &amp; Conditions
-        </Paragraph>
-        {GENERAL_TERMS.map((line, i) => (
-          <Paragraph key={i} style={{ marginBottom: 2 }}>
-            {i + 1}. {line}
-          </Paragraph>
-        ))}
-
-        <Row style={{ marginTop: 32 }} gutter={32}>
-          <Col span={12}>
-            <Paragraph strong>买方签章 Buyer Signature &amp; Stamp</Paragraph>
-            <Paragraph>{order.buyerCompanyName}</Paragraph>
-            <Paragraph>授权代表 Authorized Representative：</Paragraph>
-            <Paragraph>日期 Date：</Paragraph>
-          </Col>
-          <Col span={12}>
-            <Paragraph strong>卖方签章 Seller Signature &amp; Stamp</Paragraph>
-            <Paragraph>{order.sellerCompanyName ?? ''}</Paragraph>
-            <Paragraph>授权代表 Authorized Representative：</Paragraph>
-            <Paragraph>日期 Date：</Paragraph>
-          </Col>
-        </Row>
-        <Paragraph type="secondary" style={{ textAlign: 'center', marginTop: 24 }}>
-          本订单经双方签字盖章后生效。本订单一式两份，买卖双方各执一份，具有同等法律效力。
-        </Paragraph>
-      </div>
-    </>
-  );
-}

@@ -12,6 +12,7 @@ import { PurchaseOrdersService } from './purchase-orders.service';
 import { PurchaseMasterDataService } from './purchase-master-data.service';
 import { PurchaseRequisitionsService } from './purchase-requisitions.service';
 import { DictionariesService } from './dictionaries.service';
+import { DocumentPdfService } from './document-pdf.service';
 
 /**
  * Purchasing (PO design 2026-12-04 + PR/dictionary design 2026-12-04):
@@ -34,6 +35,7 @@ import { DictionariesService } from './dictionaries.service';
     PurchaseMasterDataService,
     PurchaseRequisitionsService,
     DictionariesService,
+    DocumentPdfService,
   ],
 })
 export class PurchaseModule {}

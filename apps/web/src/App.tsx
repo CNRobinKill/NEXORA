@@ -11,7 +11,6 @@ import {
   Modal,
   Select,
   Space,
-  Table,
   Tag,
   Typography,
   message,
@@ -35,6 +34,7 @@ import {
   type HealthStatus,
   type SessionUser,
 } from './api';
+import { DataTable } from './table-editor';
 import { PurchaseOrdersPage } from './purchase';
 import { PurchaseRequisitionsPage } from './requisitions';
 import {
@@ -351,18 +351,19 @@ function ProductsPage({ user }: { user: SessionUser }) {
         ) : undefined
       }
     >
-      <Table
+      <DataTable
         rowKey="id"
         loading={loading}
         dataSource={rows}
         columns={[
-          { title: 'SKU', dataIndex: 'sku' },
-          { title: '名称', dataIndex: 'name' },
-          { title: '规格', dataIndex: 'spec', render: (v: string | null) => v ?? '—' },
-          { title: '单位', dataIndex: 'unit' },
+          { title: 'SKU', dataIndex: 'sku', width: 150 },
+          { title: '名称', dataIndex: 'name', width: 220 },
+          { title: '规格', dataIndex: 'spec', width: 180, render: (v: string | null) => v ?? '—' },
+          { title: '单位', dataIndex: 'unit', width: 90 },
           {
             title: '状态',
             dataIndex: 'status',
+            width: 90,
             render: (v: string) => (
               <Tag color={v === 'enabled' ? 'green' : 'red'}>
                 {v === 'enabled' ? '启用' : '停用'}
@@ -480,21 +481,24 @@ function AdminPage({ user }: { user: SessionUser }) {
           ) : undefined
         }
       >
-        <Table
+        <DataTable
           rowKey="id"
           loading={loading}
           dataSource={users}
           columns={[
-            { title: '用户名', dataIndex: 'username' },
-            { title: '姓名', dataIndex: 'displayName' },
+            { title: '用户名', dataIndex: 'username', width: 150 },
+            { title: '姓名', dataIndex: 'displayName', width: 150 },
             {
               title: '角色',
               dataIndex: 'roles',
+              width: 240,
+              ellipsis: false,
               render: (v: string[]) => v.map((r) => <Tag key={r}>{r}</Tag>),
             },
             {
               title: '状态',
               dataIndex: 'status',
+              width: 90,
               render: (v: string) => (
                 <Tag color={v === 'enabled' ? 'green' : 'red'}>
                   {v === 'enabled' ? '启用' : '停用'}
@@ -503,6 +507,8 @@ function AdminPage({ user }: { user: SessionUser }) {
             },
             {
               title: '操作',
+              width: 100,
+              ellipsis: false,
               render: (_: unknown, record: UserView) =>
                 has(user, 'user:update') ? (
                   <Button
@@ -519,20 +525,28 @@ function AdminPage({ user }: { user: SessionUser }) {
       </Card>
 
       <Card title="角色与权限分配">
-        <Table
+        <DataTable
           rowKey="id"
           loading={loading}
           dataSource={roles}
           columns={[
-            { title: '角色码', dataIndex: 'code' },
-            { title: '名称', dataIndex: 'name' },
-            { title: '说明', dataIndex: 'description', render: (v: string | null) => v ?? '—' },
+            { title: '角色码', dataIndex: 'code', width: 150 },
+            { title: '名称', dataIndex: 'name', width: 150 },
+            {
+              title: '说明',
+              dataIndex: 'description',
+              width: 280,
+              render: (v: string | null) => v ?? '—',
+            },
             {
               title: '权限数',
+              width: 90,
               render: (_: unknown, record: RoleView) => record.permissions.length,
             },
             {
               title: '操作',
+              width: 110,
+              ellipsis: false,
               render: (_: unknown, record: RoleView) =>
                 has(user, 'role:update') ? (
                   <Button

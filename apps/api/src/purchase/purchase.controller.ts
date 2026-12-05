@@ -1,4 +1,15 @@
-import { Body, Controller, Get, Headers, Param, Patch, Post, Query, Req } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Headers,
+  Param,
+  Patch,
+  Post,
+  Query,
+  Req,
+  StreamableFile,
+} from '@nestjs/common';
 import {
   PERMISSIONS,
   type ApprovePurchaseRequisitionRequest,
@@ -30,6 +41,7 @@ import {
   type UpdateSupplierRequest,
 } from '@nexora/shared';
 import { PurchaseOrdersService } from './purchase-orders.service';
+import { DocumentPdfService } from './document-pdf.service';
 import { PurchaseMasterDataService } from './purchase-master-data.service';
 import { PurchaseRequisitionsService } from './purchase-requisitions.service';
 import { DictionariesService } from './dictionaries.service';
@@ -46,7 +58,10 @@ import type { AuthenticatedRequest } from '../auth/auth.types';
  */
 @Controller('purchase-orders')
 export class PurchaseOrdersController {
-  constructor(private readonly purchaseOrdersService: PurchaseOrdersService) {}
+  constructor(
+    private readonly purchaseOrdersService: PurchaseOrdersService,
+    private readonly documentPdfService: DocumentPdfService,
+  ) {}
 
   @Get()
   @RequirePermissions(PERMISSIONS.PURCHASE_VIEW)
@@ -58,6 +73,17 @@ export class PurchaseOrdersController {
   @RequirePermissions(PERMISSIONS.PURCHASE_VIEW)
   async getById(@Param('id') id: string): Promise<PurchaseOrder> {
     return this.purchaseOrdersService.getById(id);
+  }
+
+  /** Server-generated A4 PDF of the persisted order (design 2026-12-06 §3). */
+  @Get(':id/pdf')
+  @RequirePermissions(PERMISSIONS.PURCHASE_VIEW)
+  async pdf(@Param('id') id: string): Promise<StreamableFile> {
+    const { filename, buffer } = await this.documentPdfService.purchaseOrderPdf(id);
+    return new StreamableFile(buffer, {
+      type: 'application/pdf',
+      disposition: `attachment; filename="${filename}"`,
+    });
   }
 
   @Post()
@@ -85,7 +111,10 @@ export class PurchaseOrdersController {
 
 @Controller('purchase-requisitions')
 export class PurchaseRequisitionsController {
-  constructor(private readonly requisitionsService: PurchaseRequisitionsService) {}
+  constructor(
+    private readonly requisitionsService: PurchaseRequisitionsService,
+    private readonly documentPdfService: DocumentPdfService,
+  ) {}
 
   @Get()
   @RequirePermissions(PERMISSIONS.PURCHASE_REQUISITION_VIEW)
@@ -93,6 +122,17 @@ export class PurchaseRequisitionsController {
     @Query() query: PaginationQuery,
   ): Promise<Paginated<PurchaseRequisitionListItem>> {
     return this.requisitionsService.list(query);
+  }
+
+  /** Server-generated A4 PDF of the persisted requisition (design 2026-12-06 §3). */
+  @Get(':id/pdf')
+  @RequirePermissions(PERMISSIONS.PURCHASE_REQUISITION_VIEW)
+  async pdf(@Param('id') id: string): Promise<StreamableFile> {
+    const { filename, buffer } = await this.documentPdfService.purchaseRequisitionPdf(id);
+    return new StreamableFile(buffer, {
+      type: 'application/pdf',
+      disposition: `attachment; filename="${filename}"`,
+    });
   }
 
   /** Approved lines with remaining quantity — the PO create page's step 0. */

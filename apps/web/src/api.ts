@@ -409,6 +409,41 @@ export async function fetchAvailablePrLines(): Promise<AvailablePrLine[]> {
   return apiFetch<AvailablePrLine[]>('/api/v1/purchase-requisitions/available-lines');
 }
 
+/**
+ * Authenticated file download (document PDFs, design 2026-12-06 §3).
+ * The server generates the PDF from persisted values; the browser just
+ * saves it under the document-number filename.
+ */
+async function downloadFile(path: string, filename: string): Promise<void> {
+  const session = loadSession();
+  const headers = new Headers();
+  if (session) headers.set('Authorization', `Bearer ${session.token}`);
+  const res = await fetch(`${API_BASE}${path}`, { headers, credentials: 'include' });
+  if (res.status === 401 && session) {
+    const refreshed = await tryRefresh();
+    if (refreshed) return downloadFile(path, filename);
+    clearSession();
+  }
+  if (!res.ok) throw new Error(`下载失败（HTTP ${res.status}）`);
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}
+
+export async function downloadPurchaseOrderPdf(id: string, poNo: string): Promise<void> {
+  return downloadFile(`/api/v1/purchase-orders/${id}/pdf`, `${poNo}.pdf`);
+}
+
+export async function downloadPurchaseRequisitionPdf(id: string, prNo: string): Promise<void> {
+  return downloadFile(`/api/v1/purchase-requisitions/${id}/pdf`, `${prNo}.pdf`);
+}
+
 export async function fetchRoles(): Promise<RoleView[]> {
   return apiFetch<RoleView[]>('/api/v1/roles');
 }

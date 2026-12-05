@@ -10,7 +10,6 @@ import {
   Row,
   Select,
   Space,
-  Table,
   Tag,
   Typography,
   message,
@@ -24,6 +23,7 @@ import {
   approvePurchaseRequisition,
   closePrRemaining,
   createPurchaseRequisition,
+  downloadPurchaseRequisitionPdf,
   fetchProducts,
   fetchPurchaseRequisition,
   fetchPurchaseRequisitions,
@@ -31,6 +31,7 @@ import {
   type SessionUser,
 } from './api';
 import { ArchiveSelect, CreatableSelect } from './creatable-select';
+import { DataTable, TableEditor } from './table-editor';
 import { hasPerm } from './purchase';
 
 const { Paragraph, Text } = Typography;
@@ -129,7 +130,7 @@ function PurchaseRequisitionListPage({
         ) : undefined
       }
     >
-      <Table
+      <DataTable
         rowKey="id"
         loading={loading}
         dataSource={rows}
@@ -137,16 +138,38 @@ function PurchaseRequisitionListPage({
           {
             title: '请购单号',
             dataIndex: 'prNo',
+            width: 140,
             render: (v: string, record) => <a onClick={() => onOpen(record.id)}>{v}</a>,
           },
-          { title: '申请日期', dataIndex: 'requestDate' },
-          { title: '申请人', dataIndex: 'requesterName', render: (v: string | null) => v ?? '—' },
-          { title: '部门', dataIndex: 'department', render: (v: string | null) => v ?? '—' },
-          { title: '请购事由', dataIndex: 'purpose', render: (v: string | null) => v ?? '—' },
-          { title: '期望到货', dataIndex: 'expectedDate', render: (v: string | null) => v ?? '—' },
+          { title: '申请日期', dataIndex: 'requestDate', width: 110 },
+          {
+            title: '申请人',
+            dataIndex: 'requesterName',
+            width: 120,
+            render: (v: string | null) => v ?? '—',
+          },
+          {
+            title: '部门',
+            dataIndex: 'department',
+            width: 120,
+            render: (v: string | null) => v ?? '—',
+          },
+          {
+            title: '请购事由',
+            dataIndex: 'purpose',
+            width: 240,
+            render: (v: string | null) => v ?? '—',
+          },
+          {
+            title: '期望到货',
+            dataIndex: 'expectedDate',
+            width: 110,
+            render: (v: string | null) => v ?? '—',
+          },
           {
             title: '状态',
             dataIndex: 'status',
+            width: 100,
             render: (v: string) => {
               const meta = PR_STATUS_LABELS[v] ?? { label: v, color: 'default' };
               return <Tag color={meta.color}>{meta.label}</Tag>;
@@ -168,6 +191,7 @@ interface PrItemDraft {
   unit: string;
   estimatedUnitPrice: string;
   suggestedSupplierId?: string;
+  suggestedSupplierName: string;
   needDate: string;
   remarks: string;
 }
@@ -179,6 +203,7 @@ const emptyPrItem = (): PrItemDraft => ({
   quantity: '',
   unit: 'kg',
   estimatedUnitPrice: '',
+  suggestedSupplierName: '',
   needDate: '',
   remarks: '',
 });
@@ -196,15 +221,13 @@ function PurchaseRequisitionCreatePage({
   const [requestDate, setRequestDate] = useState(todayString());
   const [expectedDate, setExpectedDate] = useState('');
   const [purpose, setPurpose] = useState('');
-  const [items, setItems] = useState<PrItemDraft[]>([emptyPrItem()]);
+  const [items, setItems] = useState<PrItemDraft[]>([]);
+  // TableEditor pattern (design 2026-12-06 §1): editor above, table below.
+  const [itemDraft, setItemDraft] = useState<PrItemDraft>(emptyPrItem());
 
   useEffect(() => {
     fetchProducts().then((d) => setProducts(d.list)).catch(() => undefined);
   }, []);
-
-  const updateItem = (index: number, patch: Partial<PrItemDraft>) => {
-    setItems((prev) => prev.map((item, i) => (i === index ? { ...item, ...patch } : item)));
-  };
 
   const submit = async (status: 'draft' | 'pending') => {
     if (status === 'pending') {
@@ -288,139 +311,157 @@ function PurchaseRequisitionCreatePage({
         </Form>
       </Card>
 
-      <Card
-        title="请购明细"
-        extra={<Button onClick={() => setItems((prev) => [...prev, emptyPrItem()])}>添加一行</Button>}
-      >
-        <Table
-          rowKey={(_, index) => String(index)}
-          pagination={false}
-          dataSource={items}
+      <Card title="请购明细">
+        <TableEditor<PrItemDraft>
+          title="明细行"
+          rows={items}
+          onRowsChange={setItems}
+          draft={itemDraft}
+          onDraftChange={setItemDraft}
+          emptyDraft={emptyPrItem}
+          validate={(d) => {
+            const problems: string[] = [];
+            if (!d.productName.trim()) problems.push('产品名称必填');
+            if (!(Number(d.quantity) > 0)) problems.push('请购数量必须 > 0');
+            if (d.estimatedUnitPrice && !(Number(d.estimatedUnitPrice) > 0)) {
+              problems.push('预估单价必须 > 0');
+            }
+            return problems;
+          }}
+          summarize={(row) =>
+            `${row.productName || '（未命名产品）'} × ${row.quantity || '0'} ${row.unit}`
+          }
+          renderEditor={(d, patch) => (
+            <Form layout="vertical">
+              <Row gutter={12}>
+                <Col span={8}>
+                  <Form.Item label="产品（从物料中选择，可选）">
+                    <Select
+                      allowClear
+                      showSearch
+                      placeholder="选择后自动带出名称/规格/单位"
+                      value={d.productId}
+                      optionFilterProp="label"
+                      options={products.map((p) => ({ label: `${p.name}（${p.sku}）`, value: p.id }))}
+                      onChange={(id) => {
+                        const product = products.find((p) => p.id === id);
+                        patch({
+                          productId: id,
+                          productName: product?.name ?? d.productName,
+                          specGrade: product?.spec ?? d.specGrade,
+                          unit: product?.unit ?? d.unit,
+                        });
+                      }}
+                      style={{ width: '100%' }}
+                    />
+                  </Form.Item>
+                </Col>
+                <Col span={8}>
+                  <Form.Item label="产品名称" required>
+                    <Input
+                      placeholder="产品名称"
+                      value={d.productName}
+                      onChange={(e) => patch({ productName: e.target.value })}
+                    />
+                  </Form.Item>
+                </Col>
+                <Col span={8}>
+                  <Form.Item label="规格型号/等级">
+                    <Input value={d.specGrade} onChange={(e) => patch({ specGrade: e.target.value })} />
+                  </Form.Item>
+                </Col>
+                <Col span={6}>
+                  <Form.Item label="制造工厂">
+                    <ArchiveSelect
+                      kind="manufacturer"
+                      value={d.manufacturerId}
+                      placeholder="选择或快速建档"
+                      style={{ width: '100%' }}
+                      onChange={(id, record) =>
+                        patch({ manufacturerId: id, manufacturerName: record?.name ?? '' })
+                      }
+                    />
+                  </Form.Item>
+                </Col>
+                <Col span={4}>
+                  <Form.Item label="请购数量" required>
+                    <Input value={d.quantity} onChange={(e) => patch({ quantity: e.target.value })} />
+                  </Form.Item>
+                </Col>
+                <Col span={4}>
+                  <Form.Item label="单位">
+                    <CreatableSelect
+                      typeCode="unit"
+                      value={d.unit}
+                      style={{ width: '100%' }}
+                      onChange={(v) => patch({ unit: v ?? 'kg' })}
+                    />
+                  </Form.Item>
+                </Col>
+                <Col span={4}>
+                  <Form.Item label="预估单价">
+                    <Input
+                      value={d.estimatedUnitPrice}
+                      onChange={(e) => patch({ estimatedUnitPrice: e.target.value })}
+                      placeholder="可空"
+                    />
+                  </Form.Item>
+                </Col>
+                <Col span={6}>
+                  <Form.Item label="需求日期">
+                    <Input
+                      type="date"
+                      value={d.needDate}
+                      onChange={(e) => patch({ needDate: e.target.value })}
+                    />
+                  </Form.Item>
+                </Col>
+                <Col span={8}>
+                  <Form.Item label="建议供应商">
+                    <ArchiveSelect
+                      kind="supplier"
+                      value={d.suggestedSupplierId}
+                      placeholder="可选"
+                      style={{ width: '100%' }}
+                      onChange={(id, record) =>
+                        patch({ suggestedSupplierId: id, suggestedSupplierName: record?.name ?? '' })
+                      }
+                    />
+                  </Form.Item>
+                </Col>
+                <Col span={16}>
+                  <Form.Item label="备注">
+                    <Input value={d.remarks} onChange={(e) => patch({ remarks: e.target.value })} />
+                  </Form.Item>
+                </Col>
+              </Row>
+            </Form>
+          )}
           columns={[
             { title: '序号', width: 50, render: (_, __, index) => index + 1 },
-            {
-              title: '产品名称',
-              width: 230,
-              render: (_, item, index) => (
-                <Space direction="vertical" size={4} style={{ width: '100%' }}>
-                  <Select
-                    allowClear
-                    showSearch
-                    placeholder="从物料中选择（可选）"
-                    value={item.productId}
-                    optionFilterProp="label"
-                    options={products.map((p) => ({ label: `${p.name}（${p.sku}）`, value: p.id }))}
-                    onChange={(id) => {
-                      const product = products.find((p) => p.id === id);
-                      updateItem(index, {
-                        productId: id,
-                        productName: product?.name ?? item.productName,
-                        specGrade: product?.spec ?? item.specGrade,
-                        unit: product?.unit ?? item.unit,
-                      });
-                    }}
-                    style={{ width: '100%' }}
-                  />
-                  <Input
-                    placeholder="产品名称"
-                    value={item.productName}
-                    onChange={(e) => updateItem(index, { productName: e.target.value })}
-                  />
-                </Space>
-              ),
-            },
-            {
-              title: '规格型号/等级',
-              width: 140,
-              render: (_, item, index) => (
-                <Input value={item.specGrade} onChange={(e) => updateItem(index, { specGrade: e.target.value })} />
-              ),
-            },
-            {
-              title: '制造工厂',
-              width: 180,
-              render: (_, item, index) => (
-                <ArchiveSelect
-                  kind="manufacturer"
-                  value={item.manufacturerId}
-                  placeholder="选择或快速建档"
-                  style={{ width: '100%' }}
-                  onChange={(id, record) =>
-                    updateItem(index, {
-                      manufacturerId: id,
-                      manufacturerName: record?.name ?? '',
-                    })
-                  }
-                />
-              ),
-            },
+            { title: '产品名称', width: 190, render: (_, item) => item.productName || '—' },
+            { title: '规格型号/等级', width: 140, render: (_, item) => item.specGrade || '—' },
+            { title: '制造工厂', width: 160, render: (_, item) => item.manufacturerName || '—' },
             {
               title: '请购数量',
               width: 110,
-              render: (_, item, index) => (
-                <Input value={item.quantity} onChange={(e) => updateItem(index, { quantity: e.target.value })} />
-              ),
+              align: 'right',
+              render: (_, item) => (item.quantity ? formatQty(item.quantity) : '—'),
             },
-            {
-              title: '单位',
-              width: 110,
-              render: (_, item, index) => (
-                <CreatableSelect
-                  typeCode="unit"
-                  value={item.unit}
-                  style={{ width: '100%' }}
-                  onChange={(v) => updateItem(index, { unit: v ?? 'kg' })}
-                />
-              ),
-            },
+            { title: '单位', width: 70, render: (_, item) => item.unit },
             {
               title: '预估单价',
               width: 110,
-              render: (_, item, index) => (
-                <Input
-                  value={item.estimatedUnitPrice}
-                  onChange={(e) => updateItem(index, { estimatedUnitPrice: e.target.value })}
-                  placeholder="可空"
-                />
-              ),
+              align: 'right',
+              render: (_, item) => item.estimatedUnitPrice || '—',
             },
             {
               title: '建议供应商',
-              width: 190,
-              render: (_, item, index) => (
-                <ArchiveSelect
-                  kind="supplier"
-                  value={item.suggestedSupplierId}
-                  placeholder="可选"
-                  style={{ width: '100%' }}
-                  onChange={(id) => updateItem(index, { suggestedSupplierId: id })}
-                />
-              ),
+              width: 170,
+              render: (_, item) => item.suggestedSupplierName || '—',
             },
-            {
-              title: '需求日期',
-              width: 140,
-              render: (_, item, index) => (
-                <Input
-                  type="date"
-                  value={item.needDate}
-                  onChange={(e) => updateItem(index, { needDate: e.target.value })}
-                />
-              ),
-            },
-            {
-              title: '操作',
-              width: 70,
-              render: (_, __, index) => (
-                <Button
-                  size="small"
-                  danger
-                  onClick={() => setItems((prev) => prev.filter((_, i) => i !== index))}
-                >
-                  删除
-                </Button>
-              ),
-            },
+            { title: '需求日期', width: 110, render: (_, item) => item.needDate || '—' },
+            { title: '备注', width: 160, render: (_, item) => item.remarks || '—' },
           ]}
         />
         <Space style={{ marginTop: 16 }}>
@@ -531,6 +572,15 @@ function PurchaseRequisitionDetailPage({
                 <Button onClick={() => setDecision('returned')}>退回修改</Button>
               </>
             )}
+            <Button
+              onClick={() =>
+                void downloadPurchaseRequisitionPdf(pr.id, pr.prNo).catch((err) =>
+                  message.error(err instanceof Error ? err.message : '下载失败'),
+                )
+              }
+            >
+              下载 PDF
+            </Button>
             <Button onClick={onBack}>返回列表</Button>
           </Space>
         }
@@ -546,60 +596,89 @@ function PurchaseRequisitionDetailPage({
             <Descriptions.Item label="审核意见">{pr.approvalComment}</Descriptions.Item>
           )}
         </Descriptions>
-        <Table
-          style={{ marginTop: 16 }}
-          rowKey="id"
-          pagination={false}
-          dataSource={pr.items}
-          columns={[
-            { title: '序号', dataIndex: 'lineNo', width: 60 },
-            { title: '产品名称', dataIndex: 'productName' },
-            { title: '规格型号/等级', dataIndex: 'specGrade', render: (v: string | null) => v ?? '—' },
-            { title: '制造工厂', dataIndex: 'manufacturerName', render: (v: string | null) => v ?? '—' },
-            {
-              title: '请购数量',
-              align: 'right',
-              render: (_: unknown, r) => `${formatQty(r.quantityRequested)} ${r.unit}`,
-            },
-            { title: '已订数量', dataIndex: 'quantityOrdered', align: 'right', render: (v: string) => formatQty(v) },
-            { title: '剩余可订', dataIndex: 'quantityRemaining', align: 'right', render: (v: string) => formatQty(v) },
-            {
-              title: '行状态',
-              dataIndex: 'lineStatus',
-              render: (v: string) => {
-                const meta = PR_LINE_STATUS_LABELS[v] ?? { label: v, color: 'default' };
-                return <Tag color={meta.color}>{meta.label}</Tag>;
+        <div style={{ marginTop: 16 }}>
+          <DataTable
+            rowKey="id"
+            pagination={false}
+            dataSource={pr.items}
+            columns={[
+              { title: '序号', dataIndex: 'lineNo', width: 60 },
+              { title: '产品名称', dataIndex: 'productName', width: 180 },
+              {
+                title: '规格型号/等级',
+                dataIndex: 'specGrade',
+                width: 140,
+                render: (v: string | null) => v ?? '—',
               },
-            },
-            {
-              title: '被采购订单引用',
-              render: (_: unknown, r) =>
-                r.linkedOrders.length === 0 ? (
-                  '—'
-                ) : (
-                  <Space direction="vertical" size={0}>
-                    {r.linkedOrders.map((o) => (
-                      <Text key={o.poId} style={{ fontSize: 12 }}>
-                        {o.poNo}（{formatQty(o.quantity)}，{o.poStatus}）
-                      </Text>
-                    ))}
-                  </Space>
-                ),
-            },
-            {
-              title: '操作',
-              render: (_: unknown, r) =>
-                pr.status === 'approved' &&
-                r.lineStatus !== 'closed' &&
-                r.lineStatus !== 'fully_ordered' &&
-                hasPerm(user, 'purchase_requisition:approve') ? (
-                  <Button size="small" onClick={() => void doCloseRemaining(r.id)}>
-                    关闭剩余量
-                  </Button>
-                ) : null,
-            },
-          ]}
-        />
+              {
+                title: '制造工厂',
+                dataIndex: 'manufacturerName',
+                width: 150,
+                render: (v: string | null) => v ?? '—',
+              },
+              {
+                title: '请购数量',
+                width: 110,
+                align: 'right',
+                render: (_: unknown, r) => `${formatQty(r.quantityRequested)} ${r.unit}`,
+              },
+              {
+                title: '已订数量',
+                dataIndex: 'quantityOrdered',
+                width: 100,
+                align: 'right',
+                render: (v: string) => formatQty(v),
+              },
+              {
+                title: '剩余可订',
+                dataIndex: 'quantityRemaining',
+                width: 100,
+                align: 'right',
+                render: (v: string) => formatQty(v),
+              },
+              {
+                title: '行状态',
+                dataIndex: 'lineStatus',
+                width: 110,
+                render: (v: string) => {
+                  const meta = PR_LINE_STATUS_LABELS[v] ?? { label: v, color: 'default' };
+                  return <Tag color={meta.color}>{meta.label}</Tag>;
+                },
+              },
+              {
+                title: '被采购订单引用',
+                width: 210,
+                ellipsis: false,
+                render: (_: unknown, r) =>
+                  r.linkedOrders.length === 0 ? (
+                    '—'
+                  ) : (
+                    <Space direction="vertical" size={0}>
+                      {r.linkedOrders.map((o) => (
+                        <Text key={o.poId} style={{ fontSize: 12 }}>
+                          {o.poNo}（{formatQty(o.quantity)}，{o.poStatus}）
+                        </Text>
+                      ))}
+                    </Space>
+                  ),
+              },
+              {
+                title: '操作',
+                width: 110,
+                ellipsis: false,
+                render: (_: unknown, r) =>
+                  pr.status === 'approved' &&
+                  r.lineStatus !== 'closed' &&
+                  r.lineStatus !== 'fully_ordered' &&
+                  hasPerm(user, 'purchase_requisition:approve') ? (
+                    <Button size="small" onClick={() => void doCloseRemaining(r.id)}>
+                      关闭剩余量
+                    </Button>
+                  ) : null,
+              },
+            ]}
+          />
+        </div>
       </Card>
 
       <Modal

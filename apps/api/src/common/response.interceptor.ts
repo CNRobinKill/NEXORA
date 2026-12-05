@@ -1,4 +1,10 @@
-import { CallHandler, ExecutionContext, Injectable, NestInterceptor } from '@nestjs/common';
+import {
+  CallHandler,
+  ExecutionContext,
+  Injectable,
+  NestInterceptor,
+  StreamableFile,
+} from '@nestjs/common';
 import { Observable } from 'rxjs';
 import { map } from 'rxjs/operators';
 import type { ApiResponse } from '@nexora/shared';
@@ -16,6 +22,11 @@ export class ResponseInterceptor<T> implements NestInterceptor<T, ApiResponse<T>
   intercept(_context: ExecutionContext, next: CallHandler<T>): Observable<ApiResponse<T>> {
     return next.handle().pipe(
       map((data) => {
+        // File downloads (document PDFs, design 2026-12-06 §3) are not JSON
+        // and must not be wrapped in the response envelope.
+        if (data instanceof StreamableFile || Buffer.isBuffer(data)) {
+          return data as unknown as ApiResponse<T>;
+        }
         if (
           data !== null &&
           typeof data === 'object' &&

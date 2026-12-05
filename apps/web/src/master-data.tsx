@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
   Button,
   Card,
@@ -8,12 +8,12 @@ import {
   Modal,
   Space,
   Switch,
-  Table,
   Tabs,
   Tag,
   Typography,
   message,
 } from 'antd';
+import type { ColumnsType } from 'antd/es/table';
 import type {
   DeliveryWarehouse,
   DictionaryOption,
@@ -38,6 +38,7 @@ import {
   updateSupplier,
   type SessionUser,
 } from './api';
+import { DataTable } from './table-editor';
 import { hasPerm } from './purchase';
 
 const { Text } = Typography;
@@ -95,139 +96,271 @@ function InlineCreateSwitch({
   );
 }
 
-// ------------------------------------------------------------------ suppliers
-export function SuppliersPage({ user }: { user: SessionUser }) {
-  const [rows, setRows] = useState<Supplier[]>([]);
+/**
+ * MaintenancePage (design 2026-12-06 §1): every archive/dictionary
+ * maintenance screen converges on the TableEditor pattern — the form
+ * (editor area) sits ABOVE a read-only, selectable list; clicking a row
+ * loads it into the form; 保存 and 停用/启用 both go through a
+ * confirmation dialog; switching rows with unsaved changes asks first.
+ * There are no inputs or buttons inside table rows.
+ */
+interface MaintenancePageProps<T extends { id: string; status: string }, V extends object> {
+  /** When set, the page renders inside a Card with this title; otherwise bare. */
+  cardTitle?: string;
+  entityLabel: string;
+  /** Option-type code whose allow_inline_create switch is shown. */
+  typeCode: string;
+  user: SessionUser;
+  canCreate: boolean;
+  canUpdate: boolean;
+  fetchRows: () => Promise<T[]>;
+  columns: ColumnsType<T>;
+  emptyValues: V;
+  toValues: (row: T) => V;
+  renderFields: () => ReactNode;
+  onCreate: (values: V) => Promise<string>;
+  onUpdate: (id: string, values: V) => Promise<void>;
+  onToggleStatus: (row: T) => Promise<void>;
+  summarize: (row: T) => string;
+  summarizeValues?: (values: V) => string;
+}
+
+function MaintenancePage<T extends { id: string; status: string }, V extends object>({
+  cardTitle,
+  entityLabel,
+  typeCode,
+  user,
+  canCreate,
+  canUpdate,
+  fetchRows,
+  columns,
+  emptyValues,
+  toValues,
+  renderFields,
+  onCreate,
+  onUpdate,
+  onToggleStatus,
+  summarize,
+  summarizeValues,
+}: MaintenancePageProps<T, V>) {
+  const [rows, setRows] = useState<T[]>([]);
   const [loading, setLoading] = useState(false);
-  const [editing, setEditing] = useState<Supplier | null>(null);
-  const [creating, setCreating] = useState(false);
+  const [editingRow, setEditingRow] = useState<T | null>(null);
+  const [dirty, setDirty] = useState(false);
   const [form] = Form.useForm();
 
   const reload = useCallback(async () => {
     setLoading(true);
     try {
-      // Maintenance shows every record, including disabled ones.
-      const data = await fetchAllSuppliers();
-      setRows(data.list);
+      setRows(await fetchRows());
     } catch (err) {
       void message.error(err instanceof Error ? err.message : '加载失败');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [fetchRows]);
+
   useEffect(() => {
+    form.setFieldsValue(emptyValues);
     void reload();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reload]);
 
-  const openEdit = (record: Supplier | null) => {
-    setEditing(record);
-    setCreating(record === null);
-    form.setFieldsValue(
-      record ?? { name: '', address: '', contactName: '', contactPhone: '', contactEmail: '', manufacturerName: '' },
-    );
+  const resetEditor = useCallback(() => {
+    form.resetFields();
+    form.setFieldsValue(emptyValues);
+    setEditingRow(null);
+    setDirty(false);
+  }, [form, emptyValues]);
+
+  const fillRow = (row: T) => {
+    form.resetFields();
+    form.setFieldsValue(toValues(row));
+    setEditingRow(row);
+    setDirty(false);
   };
 
-  const onSave = async (values: {
-    name: string;
-    address?: string;
-    contactName?: string;
-    contactPhone?: string;
-    contactEmail?: string;
-    manufacturerName?: string;
-  }) => {
-    try {
-      if (editing) {
-        await updateSupplier(editing.id, { ...values, incomplete: false });
-        void message.success('供应商已更新');
-      } else {
-        const result = await createSupplier({
-          ...values,
-          quickCreate: false,
-          createdFrom: 'maintenance',
-        });
-        void message.success(
-          result.alreadyExists ? `供应商「${result.record.name}」已存在` : '供应商已创建',
-        );
-      }
-      setEditing(null);
-      setCreating(false);
-      await reload();
-    } catch (err) {
-      void message.error(err instanceof Error ? err.message : '保存失败');
-    }
-  };
-
-  const toggle = async (record: Supplier) => {
-    try {
-      await updateSupplier(record.id, {
-        status: record.status === 'enabled' ? 'disabled' : 'enabled',
+  const selectRow = (row: T) => {
+    if (editingRow?.id === row.id) return;
+    if (dirty) {
+      Modal.confirm({
+        title: '有未保存的修改',
+        content: '有未保存的修改，是否放弃？放弃后将加载所选行。',
+        okText: '放弃并切换',
+        cancelText: '继续编辑',
+        onOk: () => fillRow(row),
       });
-      await reload();
-    } catch (err) {
-      void message.error(err instanceof Error ? err.message : '更新失败');
+      return;
+    }
+    fillRow(row);
+  };
+
+  const onFinish = (values: V) => {
+    if (editingRow) {
+      const row = editingRow;
+      Modal.confirm({
+        title: `是否保存对${entityLabel}的修改？`,
+        content: summarize(row),
+        okText: '保存',
+        cancelText: '取消',
+        onOk: async () => {
+          try {
+            await onUpdate(row.id, values);
+            void message.success(`${entityLabel}已更新`);
+            resetEditor();
+            await reload();
+          } catch (err) {
+            void message.error(err instanceof Error ? err.message : '保存失败');
+            throw err;
+          }
+        },
+      });
+    } else {
+      Modal.confirm({
+        title: `是否保存新建的${entityLabel}？`,
+        content: summarizeValues ? summarizeValues(values) : undefined,
+        okText: '保存',
+        cancelText: '取消',
+        onOk: async () => {
+          try {
+            const msg = await onCreate(values);
+            void message.success(msg);
+            resetEditor();
+            await reload();
+          } catch (err) {
+            void message.error(err instanceof Error ? err.message : '保存失败');
+            throw err;
+          }
+        },
+      });
     }
   };
 
-  return (
-    <Card
-      title="供应商维护"
-      extra={
-        <Space>
-          <InlineCreateSwitch typeCode="supplier" user={user} />
-          {hasPerm(user, 'supplier:create') && (
-            <Button type="primary" onClick={() => openEdit(null)}>
-              新建供应商
-            </Button>
-          )}
+  const onToggle = () => {
+    if (!editingRow) return;
+    const row = editingRow;
+    const disabling = row.status === 'enabled';
+    Modal.confirm({
+      title: disabling ? `是否停用该${entityLabel}？` : `是否启用该${entityLabel}？`,
+      content: summarize(row),
+      okText: disabling ? '停用' : '启用',
+      cancelText: '取消',
+      okButtonProps: disabling ? { danger: true } : undefined,
+      onOk: async () => {
+        try {
+          await onToggleStatus(row);
+          void message.success(disabling ? '已停用' : '已启用');
+          resetEditor();
+          await reload();
+        } catch (err) {
+          void message.error(err instanceof Error ? err.message : '更新失败');
+          throw err;
+        }
+      },
+    });
+  };
+
+  const onCancel = () => {
+    if (dirty) {
+      Modal.confirm({
+        title: '有未保存的修改',
+        content: '有未保存的修改，是否放弃？',
+        okText: '放弃',
+        cancelText: '继续编辑',
+        onOk: resetEditor,
+      });
+      return;
+    }
+    resetEditor();
+  };
+
+  const selectedIndex = editingRow ? rows.findIndex((r) => r.id === editingRow.id) : null;
+
+  const body = (
+    <Space direction="vertical" size={12} style={{ width: '100%' }}>
+      <div
+        style={{
+          border: '1px solid #d9d9d9',
+          borderRadius: 6,
+          padding: 12,
+          background: '#fafafa',
+        }}
+      >
+        <Space style={{ marginBottom: 12, width: '100%', justifyContent: 'space-between' }}>
+          <Space>
+            <Text strong>
+              {editingRow ? `编辑中：${summarize(editingRow)}` : `新建${entityLabel}`}
+            </Text>
+            {dirty && <Tag color="orange">有未保存的修改</Tag>}
+          </Space>
+          <InlineCreateSwitch typeCode={typeCode} user={user} />
         </Space>
-      }
-    >
-      <Table
+        <Form form={form} layout="vertical" onFinish={onFinish} onValuesChange={() => setDirty(true)}>
+          {renderFields()}
+          <Space>
+            <Button
+              type="primary"
+              htmlType="submit"
+              disabled={editingRow ? !canUpdate : !canCreate}
+            >
+              {editingRow ? '保存修改' : '保存'}
+            </Button>
+            {editingRow && canUpdate && (
+              <Button danger={editingRow.status === 'enabled'} onClick={onToggle}>
+                {editingRow.status === 'enabled' ? '停用此记录' : '启用此记录'}
+              </Button>
+            )}
+            {(editingRow || dirty) && <Button onClick={onCancel}>取消编辑</Button>}
+          </Space>
+        </Form>
+      </div>
+      <DataTable<T>
         rowKey="id"
         loading={loading}
         dataSource={rows}
-        columns={[
-          { title: '名称', dataIndex: 'name' },
-          { title: '地址', dataIndex: 'address', render: (v: string | null) => v ?? '—' },
-          { title: '联系人', dataIndex: 'contactName', render: (v: string | null) => v ?? '—' },
-          { title: '电话', dataIndex: 'contactPhone', render: (v: string | null) => v ?? '—' },
-          { title: '邮箱', dataIndex: 'contactEmail', render: (v: string | null) => v ?? '—' },
-          {
-            title: '标记',
-            render: (_: unknown, r: Supplier) => (
-              <RecordFlags incomplete={r.incomplete} createdFrom={r.createdFrom} />
-            ),
-          },
-          { title: '状态', dataIndex: 'status', render: (v: string) => <StatusTag status={v} /> },
-          {
-            title: '操作',
-            render: (_: unknown, r: Supplier) => (
-              <Space>
-                {hasPerm(user, 'supplier:update') && (
-                  <Button size="small" onClick={() => openEdit(r)}>
-                    编辑
-                  </Button>
-                )}
-                {hasPerm(user, 'supplier:update') && (
-                  <Button size="small" danger={r.status === 'enabled'} onClick={() => void toggle(r)}>
-                    {r.status === 'enabled' ? '停用' : '启用'}
-                  </Button>
-                )}
-              </Space>
-            ),
-          },
-        ]}
+        columns={columns}
+        selectedIndex={selectedIndex}
+        onRowSelect={(row) => selectRow(row)}
       />
-      <Modal
-        title={editing ? `编辑供应商：${editing.name}` : '新建供应商'}
-        open={!!editing || creating}
-        footer={null}
-        onCancel={() => {
-          setEditing(null);
-          setCreating(false);
-        }}
-      >
-        <Form form={form} layout="vertical" onFinish={onSave}>
+    </Space>
+  );
+
+  if (!cardTitle) return body;
+  return <Card title={cardTitle}>{body}</Card>;
+}
+
+// ------------------------------------------------------------------ suppliers
+interface SupplierValues {
+  name: string;
+  address?: string;
+  contactName?: string;
+  contactPhone?: string;
+  contactEmail?: string;
+  manufacturerName?: string;
+}
+
+export function SuppliersPage({ user }: { user: SessionUser }) {
+  const fetchRows = useCallback(async () => (await fetchAllSuppliers()).list, []);
+  return (
+    <MaintenancePage<Supplier, SupplierValues>
+      cardTitle="供应商维护"
+      entityLabel="供应商"
+      typeCode="supplier"
+      user={user}
+      canCreate={hasPerm(user, 'supplier:create')}
+      canUpdate={hasPerm(user, 'supplier:update')}
+      fetchRows={fetchRows}
+      emptyValues={{ name: '', address: '', contactName: '', contactPhone: '', contactEmail: '', manufacturerName: '' }}
+      toValues={(r) => ({
+        name: r.name,
+        address: r.address ?? '',
+        contactName: r.contactName ?? '',
+        contactPhone: r.contactPhone ?? '',
+        contactEmail: r.contactEmail ?? '',
+        manufacturerName: r.manufacturerName ?? '',
+      })}
+      renderFields={() => (
+        <>
           <Form.Item label="名称" name="name" rules={[{ required: true }]}>
             <Input />
           </Form.Item>
@@ -246,146 +379,70 @@ export function SuppliersPage({ user }: { user: SessionUser }) {
           <Form.Item label="制造工厂（文本）" name="manufacturerName">
             <Input />
           </Form.Item>
-          <Button type="primary" htmlType="submit" block>
-            保存
-          </Button>
-        </Form>
-      </Modal>
-    </Card>
+        </>
+      )}
+      onCreate={async (values) => {
+        const result = await createSupplier({ ...values, quickCreate: false, createdFrom: 'maintenance' });
+        return result.alreadyExists ? `供应商「${result.record.name}」已存在` : '供应商已创建';
+      }}
+      onUpdate={async (id, values) => {
+        await updateSupplier(id, { ...values, incomplete: false });
+      }}
+      onToggleStatus={async (row) => {
+        await updateSupplier(row.id, { status: row.status === 'enabled' ? 'disabled' : 'enabled' });
+      }}
+      summarize={(r) => r.name}
+      summarizeValues={(v) => `名称：${v.name}`}
+      columns={[
+        { title: '名称', dataIndex: 'name', width: 200 },
+        { title: '地址', dataIndex: 'address', width: 260, render: (v: string | null) => v ?? '—' },
+        { title: '联系人', dataIndex: 'contactName', width: 110, render: (v: string | null) => v ?? '—' },
+        { title: '电话', dataIndex: 'contactPhone', width: 140, render: (v: string | null) => v ?? '—' },
+        { title: '邮箱', dataIndex: 'contactEmail', width: 190, render: (v: string | null) => v ?? '—' },
+        {
+          title: '标记',
+          width: 180,
+          ellipsis: false,
+          render: (_: unknown, r: Supplier) => (
+            <RecordFlags incomplete={r.incomplete} createdFrom={r.createdFrom} />
+          ),
+        },
+        { title: '状态', dataIndex: 'status', width: 80, render: (v: string) => <StatusTag status={v} /> },
+      ]}
+    />
   );
 }
 
 // --------------------------------------------------------------- manufacturers
+interface ManufacturerValues {
+  name: string;
+  address?: string;
+  contactName?: string;
+  contactPhone?: string;
+  contactEmail?: string;
+}
+
 export function ManufacturersPage({ user }: { user: SessionUser }) {
-  const [rows, setRows] = useState<Manufacturer[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [editing, setEditing] = useState<Manufacturer | null>(null);
-  const [creating, setCreating] = useState(false);
-  const [form] = Form.useForm();
-
-  const reload = useCallback(async () => {
-    setLoading(true);
-    try {
-      const data = await fetchManufacturers();
-      setRows(data.list);
-    } catch (err) {
-      void message.error(err instanceof Error ? err.message : '加载失败');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-  useEffect(() => {
-    void reload();
-  }, [reload]);
-
-  const openEdit = (record: Manufacturer | null) => {
-    setEditing(record);
-    setCreating(record === null);
-    form.setFieldsValue(
-      record ?? { name: '', address: '', contactName: '', contactPhone: '', contactEmail: '' },
-    );
-  };
-
-  const onSave = async (values: {
-    name: string;
-    address?: string;
-    contactName?: string;
-    contactPhone?: string;
-    contactEmail?: string;
-  }) => {
-    try {
-      if (editing) {
-        await updateManufacturer(editing.id, { ...values, incomplete: false });
-        void message.success('制造工厂已更新');
-      } else {
-        const result = await createManufacturer({
-          ...values,
-          quickCreate: false,
-          createdFrom: 'maintenance',
-        });
-        void message.success(
-          result.alreadyExists ? `制造工厂「${result.record.name}」已存在` : '制造工厂已创建',
-        );
-      }
-      setEditing(null);
-      setCreating(false);
-      await reload();
-    } catch (err) {
-      void message.error(err instanceof Error ? err.message : '保存失败');
-    }
-  };
-
-  const toggle = async (record: Manufacturer) => {
-    try {
-      await updateManufacturer(record.id, {
-        status: record.status === 'enabled' ? 'disabled' : 'enabled',
-      });
-      await reload();
-    } catch (err) {
-      void message.error(err instanceof Error ? err.message : '更新失败');
-    }
-  };
-
+  const fetchRows = useCallback(async () => (await fetchManufacturers()).list, []);
   return (
-    <Card
-      title="制造工厂维护"
-      extra={
-        <Space>
-          <InlineCreateSwitch typeCode="manufacturer" user={user} />
-          {hasPerm(user, 'manufacturer:create') && (
-            <Button type="primary" onClick={() => openEdit(null)}>
-              新建制造工厂
-            </Button>
-          )}
-        </Space>
-      }
-    >
-      <Table
-        rowKey="id"
-        loading={loading}
-        dataSource={rows}
-        columns={[
-          { title: '名称', dataIndex: 'name' },
-          { title: '地址', dataIndex: 'address', render: (v: string | null) => v ?? '—' },
-          { title: '联系人', dataIndex: 'contactName', render: (v: string | null) => v ?? '—' },
-          { title: '电话', dataIndex: 'contactPhone', render: (v: string | null) => v ?? '—' },
-          { title: '邮箱', dataIndex: 'contactEmail', render: (v: string | null) => v ?? '—' },
-          {
-            title: '标记',
-            render: (_: unknown, r: Manufacturer) => (
-              <RecordFlags incomplete={r.incomplete} createdFrom={r.createdFrom} />
-            ),
-          },
-          { title: '状态', dataIndex: 'status', render: (v: string) => <StatusTag status={v} /> },
-          {
-            title: '操作',
-            render: (_: unknown, r: Manufacturer) => (
-              <Space>
-                {hasPerm(user, 'manufacturer:update') && (
-                  <Button size="small" onClick={() => openEdit(r)}>
-                    编辑
-                  </Button>
-                )}
-                {hasPerm(user, 'manufacturer:update') && (
-                  <Button size="small" danger={r.status === 'enabled'} onClick={() => void toggle(r)}>
-                    {r.status === 'enabled' ? '停用' : '启用'}
-                  </Button>
-                )}
-              </Space>
-            ),
-          },
-        ]}
-      />
-      <Modal
-        title={editing ? `编辑制造工厂：${editing.name}` : '新建制造工厂'}
-        open={!!editing || creating}
-        footer={null}
-        onCancel={() => {
-          setEditing(null);
-          setCreating(false);
-        }}
-      >
-        <Form form={form} layout="vertical" onFinish={onSave}>
+    <MaintenancePage<Manufacturer, ManufacturerValues>
+      cardTitle="制造工厂维护"
+      entityLabel="制造工厂"
+      typeCode="manufacturer"
+      user={user}
+      canCreate={hasPerm(user, 'manufacturer:create')}
+      canUpdate={hasPerm(user, 'manufacturer:update')}
+      fetchRows={fetchRows}
+      emptyValues={{ name: '', address: '', contactName: '', contactPhone: '', contactEmail: '' }}
+      toValues={(r) => ({
+        name: r.name,
+        address: r.address ?? '',
+        contactName: r.contactName ?? '',
+        contactPhone: r.contactPhone ?? '',
+        contactEmail: r.contactEmail ?? '',
+      })}
+      renderFields={() => (
+        <>
           <Form.Item label="名称" name="name" rules={[{ required: true }]}>
             <Input />
           </Form.Item>
@@ -401,146 +458,70 @@ export function ManufacturersPage({ user }: { user: SessionUser }) {
           <Form.Item label="邮箱" name="contactEmail">
             <Input />
           </Form.Item>
-          <Button type="primary" htmlType="submit" block>
-            保存
-          </Button>
-        </Form>
-      </Modal>
-    </Card>
+        </>
+      )}
+      onCreate={async (values) => {
+        const result = await createManufacturer({ ...values, quickCreate: false, createdFrom: 'maintenance' });
+        return result.alreadyExists ? `制造工厂「${result.record.name}」已存在` : '制造工厂已创建';
+      }}
+      onUpdate={async (id, values) => {
+        await updateManufacturer(id, { ...values, incomplete: false });
+      }}
+      onToggleStatus={async (row) => {
+        await updateManufacturer(row.id, { status: row.status === 'enabled' ? 'disabled' : 'enabled' });
+      }}
+      summarize={(r) => r.name}
+      summarizeValues={(v) => `名称：${v.name}`}
+      columns={[
+        { title: '名称', dataIndex: 'name', width: 200 },
+        { title: '地址', dataIndex: 'address', width: 260, render: (v: string | null) => v ?? '—' },
+        { title: '联系人', dataIndex: 'contactName', width: 110, render: (v: string | null) => v ?? '—' },
+        { title: '电话', dataIndex: 'contactPhone', width: 140, render: (v: string | null) => v ?? '—' },
+        { title: '邮箱', dataIndex: 'contactEmail', width: 190, render: (v: string | null) => v ?? '—' },
+        {
+          title: '标记',
+          width: 180,
+          ellipsis: false,
+          render: (_: unknown, r: Manufacturer) => (
+            <RecordFlags incomplete={r.incomplete} createdFrom={r.createdFrom} />
+          ),
+        },
+        { title: '状态', dataIndex: 'status', width: 80, render: (v: string) => <StatusTag status={v} /> },
+      ]}
+    />
   );
 }
 
 // ----------------------------------------------------------------- warehouses
+interface WarehouseValues {
+  name: string;
+  address?: string;
+  consigneeCompany?: string;
+  consigneeName?: string;
+  consigneePhone?: string;
+}
+
 export function WarehousesPage({ user }: { user: SessionUser }) {
-  const [rows, setRows] = useState<DeliveryWarehouse[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [editing, setEditing] = useState<DeliveryWarehouse | null>(null);
-  const [creating, setCreating] = useState(false);
-  const [form] = Form.useForm();
-
-  const reload = useCallback(async () => {
-    setLoading(true);
-    try {
-      const data = await fetchAllDeliveryWarehouses();
-      setRows(data.list);
-    } catch (err) {
-      void message.error(err instanceof Error ? err.message : '加载失败');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-  useEffect(() => {
-    void reload();
-  }, [reload]);
-
-  const openEdit = (record: DeliveryWarehouse | null) => {
-    setEditing(record);
-    setCreating(record === null);
-    form.setFieldsValue(
-      record ?? { name: '', address: '', consigneeCompany: '', consigneeName: '', consigneePhone: '' },
-    );
-  };
-
-  const onSave = async (values: {
-    name: string;
-    address?: string;
-    consigneeCompany?: string;
-    consigneeName?: string;
-    consigneePhone?: string;
-  }) => {
-    try {
-      if (editing) {
-        await updateDeliveryWarehouse(editing.id, { ...values, incomplete: false });
-        void message.success('仓库已更新');
-      } else {
-        const result = await createDeliveryWarehouse({
-          ...values,
-          quickCreate: false,
-          createdFrom: 'maintenance',
-        });
-        void message.success(
-          result.alreadyExists ? `仓库「${result.record.name}」已存在` : '仓库已创建',
-        );
-      }
-      setEditing(null);
-      setCreating(false);
-      await reload();
-    } catch (err) {
-      void message.error(err instanceof Error ? err.message : '保存失败');
-    }
-  };
-
-  const toggle = async (record: DeliveryWarehouse) => {
-    try {
-      await updateDeliveryWarehouse(record.id, {
-        status: record.status === 'enabled' ? 'disabled' : 'enabled',
-      });
-      await reload();
-    } catch (err) {
-      void message.error(err instanceof Error ? err.message : '更新失败');
-    }
-  };
-
+  const fetchRows = useCallback(async () => (await fetchAllDeliveryWarehouses()).list, []);
   return (
-    <Card
-      title="收货仓库维护"
-      extra={
-        <Space>
-          <InlineCreateSwitch typeCode="warehouse" user={user} />
-          {hasPerm(user, 'warehouse:create') && (
-            <Button type="primary" onClick={() => openEdit(null)}>
-              新建仓库
-            </Button>
-          )}
-        </Space>
-      }
-    >
-      <Table
-        rowKey="id"
-        loading={loading}
-        dataSource={rows}
-        columns={[
-          { title: '名称', dataIndex: 'name' },
-          { title: '地址', dataIndex: 'address' },
-          { title: '收货公司', dataIndex: 'consigneeCompany', render: (v: string | null) => v ?? '—' },
-          { title: '收货人', dataIndex: 'consigneeName', render: (v: string | null) => v ?? '—' },
-          { title: '收货电话', dataIndex: 'consigneePhone', render: (v: string | null) => v ?? '—' },
-          {
-            title: '标记',
-            render: (_: unknown, r: DeliveryWarehouse) => (
-              <RecordFlags incomplete={r.incomplete} createdFrom={r.createdFrom} />
-            ),
-          },
-          { title: '状态', dataIndex: 'status', render: (v: string) => <StatusTag status={v} /> },
-          {
-            title: '操作',
-            render: (_: unknown, r: DeliveryWarehouse) => (
-              <Space>
-                {hasPerm(user, 'warehouse:update') && (
-                  <Button size="small" onClick={() => openEdit(r)}>
-                    编辑
-                  </Button>
-                )}
-                {hasPerm(user, 'warehouse:update') && (
-                  <Button size="small" danger={r.status === 'enabled'} onClick={() => void toggle(r)}>
-                    {r.status === 'enabled' ? '停用' : '启用'}
-                  </Button>
-                )}
-              </Space>
-            ),
-          },
-        ]}
-      />
-      <Modal
-        title={editing ? `编辑仓库：${editing.name}` : '新建仓库'}
-        open={!!editing || creating}
-        footer={null}
-        onCancel={() => {
-          setEditing(null);
-          setCreating(false);
-        }}
-      >
-        <Form form={form} layout="vertical" onFinish={onSave}>
+    <MaintenancePage<DeliveryWarehouse, WarehouseValues>
+      cardTitle="收货仓库维护"
+      entityLabel="仓库"
+      typeCode="warehouse"
+      user={user}
+      canCreate={hasPerm(user, 'warehouse:create')}
+      canUpdate={hasPerm(user, 'warehouse:update')}
+      fetchRows={fetchRows}
+      emptyValues={{ name: '', address: '', consigneeCompany: '', consigneeName: '', consigneePhone: '' }}
+      toValues={(r) => ({
+        name: r.name,
+        address: r.address,
+        consigneeCompany: r.consigneeCompany ?? '',
+        consigneeName: r.consigneeName ?? '',
+        consigneePhone: r.consigneePhone ?? '',
+      })}
+      renderFields={() => (
+        <>
           <Form.Item label="名称" name="name" rules={[{ required: true }]}>
             <Input />
           </Form.Item>
@@ -556,12 +537,37 @@ export function WarehousesPage({ user }: { user: SessionUser }) {
           <Form.Item label="收货电话" name="consigneePhone">
             <Input />
           </Form.Item>
-          <Button type="primary" htmlType="submit" block>
-            保存
-          </Button>
-        </Form>
-      </Modal>
-    </Card>
+        </>
+      )}
+      onCreate={async (values) => {
+        const result = await createDeliveryWarehouse({ ...values, quickCreate: false, createdFrom: 'maintenance' });
+        return result.alreadyExists ? `仓库「${result.record.name}」已存在` : '仓库已创建';
+      }}
+      onUpdate={async (id, values) => {
+        await updateDeliveryWarehouse(id, { ...values, incomplete: false });
+      }}
+      onToggleStatus={async (row) => {
+        await updateDeliveryWarehouse(row.id, { status: row.status === 'enabled' ? 'disabled' : 'enabled' });
+      }}
+      summarize={(r) => r.name}
+      summarizeValues={(v) => `名称：${v.name}`}
+      columns={[
+        { title: '名称', dataIndex: 'name', width: 180 },
+        { title: '地址', dataIndex: 'address', width: 280 },
+        { title: '收货公司', dataIndex: 'consigneeCompany', width: 180, render: (v: string | null) => v ?? '—' },
+        { title: '收货人', dataIndex: 'consigneeName', width: 110, render: (v: string | null) => v ?? '—' },
+        { title: '收货电话', dataIndex: 'consigneePhone', width: 140, render: (v: string | null) => v ?? '—' },
+        {
+          title: '标记',
+          width: 180,
+          ellipsis: false,
+          render: (_: unknown, r: DeliveryWarehouse) => (
+            <RecordFlags incomplete={r.incomplete} createdFrom={r.createdFrom} />
+          ),
+        },
+        { title: '状态', dataIndex: 'status', width: 80, render: (v: string) => <StatusTag status={v} /> },
+      ]}
+    />
   );
 }
 
@@ -594,123 +600,35 @@ export function DictionariesPage({ user }: { user: SessionUser }) {
   );
 }
 
+interface DictionaryValues {
+  label: string;
+  code?: string;
+  sortOrder?: number;
+  remarks?: string;
+}
+
 function DictionaryOptionsPanel({ typeCode, user }: { typeCode: string; user: SessionUser }) {
-  const [rows, setRows] = useState<DictionaryOption[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [editing, setEditing] = useState<DictionaryOption | null>(null);
-  const [creating, setCreating] = useState(false);
-  const [form] = Form.useForm();
-
-  const reload = useCallback(async () => {
-    setLoading(true);
-    try {
-      const data = await fetchDictionaryOptions(typeCode);
-      setRows(data.list);
-    } catch (err) {
-      void message.error(err instanceof Error ? err.message : '加载失败');
-    } finally {
-      setLoading(false);
-    }
-  }, [typeCode]);
-  useEffect(() => {
-    void reload();
-  }, [reload]);
-
-  const openEdit = (record: DictionaryOption | null) => {
-    setEditing(record);
-    setCreating(record === null);
-    form.setFieldsValue(record ?? { label: '', code: '', sortOrder: 100, remarks: '' });
-  };
-
-  const onSave = async (values: {
-    label: string;
-    code?: string;
-    sortOrder?: number;
-    remarks?: string;
-  }) => {
-    try {
-      if (editing) {
-        await updateDictionaryOption(typeCode, editing.id, values);
-        void message.success('选项已更新');
-      } else {
-        const result = await createDictionaryOption(typeCode, { ...values, createdFrom: 'maintenance' });
-        void message.success(
-          result.alreadyExists ? `选项「${result.option.label}」已存在` : '选项已创建',
-        );
-      }
-      setEditing(null);
-      setCreating(false);
-      await reload();
-    } catch (err) {
-      void message.error(err instanceof Error ? err.message : '保存失败');
-    }
-  };
-
-  const toggle = async (record: DictionaryOption) => {
-    try {
-      await updateDictionaryOption(typeCode, record.id, {
-        status: record.status === 'enabled' ? 'disabled' : 'enabled',
-      });
-      await reload();
-    } catch (err) {
-      void message.error(err instanceof Error ? err.message : '更新失败');
-    }
-  };
-
+  const fetchRows = useCallback(
+    async () => (await fetchDictionaryOptions(typeCode)).list,
+    [typeCode],
+  );
   return (
-    <Space direction="vertical" size={12} style={{ width: '100%' }}>
-      <Space style={{ width: '100%', justifyContent: 'space-between' }}>
-        <InlineCreateSwitch typeCode={typeCode} user={user} />
-        {hasPerm(user, 'dictionary:create') && (
-          <Button type="primary" onClick={() => openEdit(null)}>
-            新建选项
-          </Button>
-        )}
-      </Space>
-      <Table
-        rowKey="id"
-        loading={loading}
-        dataSource={rows}
-        columns={[
-          { title: '选项', dataIndex: 'label' },
-          { title: '编码', dataIndex: 'code', render: (v: string | null) => v ?? '—' },
-          { title: '排序', dataIndex: 'sortOrder' },
-          { title: '备注', dataIndex: 'remarks', render: (v: string | null) => v ?? '—' },
-          {
-            title: '来源',
-            dataIndex: 'createdFrom',
-            render: (v: string) => (v === 'inline' ? <Tag color="blue">下拉快速创建</Tag> : '维护界面'),
-          },
-          { title: '状态', dataIndex: 'status', render: (v: string) => <StatusTag status={v} /> },
-          {
-            title: '操作',
-            render: (_: unknown, r: DictionaryOption) => (
-              <Space>
-                {hasPerm(user, 'dictionary:update') && (
-                  <Button size="small" onClick={() => openEdit(r)}>
-                    编辑
-                  </Button>
-                )}
-                {hasPerm(user, 'dictionary:update') && (
-                  <Button size="small" danger={r.status === 'enabled'} onClick={() => void toggle(r)}>
-                    {r.status === 'enabled' ? '停用' : '启用'}
-                  </Button>
-                )}
-              </Space>
-            ),
-          },
-        ]}
-      />
-      <Modal
-        title={editing ? `编辑选项：${editing.label}` : '新建选项'}
-        open={!!editing || creating}
-        footer={null}
-        onCancel={() => {
-          setEditing(null);
-          setCreating(false);
-        }}
-      >
-        <Form form={form} layout="vertical" onFinish={onSave}>
+    <MaintenancePage<DictionaryOption, DictionaryValues>
+      entityLabel="选项"
+      typeCode={typeCode}
+      user={user}
+      canCreate={hasPerm(user, 'dictionary:create')}
+      canUpdate={hasPerm(user, 'dictionary:update')}
+      fetchRows={fetchRows}
+      emptyValues={{ label: '', code: '', sortOrder: 100, remarks: '' }}
+      toValues={(r) => ({
+        label: r.label,
+        code: r.code ?? '',
+        sortOrder: r.sortOrder,
+        remarks: r.remarks ?? '',
+      })}
+      renderFields={() => (
+        <>
           <Form.Item label="选项名称" name="label" rules={[{ required: true }]}>
             <Input />
           </Form.Item>
@@ -723,11 +641,35 @@ function DictionaryOptionsPanel({ typeCode, user }: { typeCode: string; user: Se
           <Form.Item label="备注" name="remarks">
             <Input />
           </Form.Item>
-          <Button type="primary" htmlType="submit" block>
-            保存
-          </Button>
-        </Form>
-      </Modal>
-    </Space>
+        </>
+      )}
+      onCreate={async (values) => {
+        const result = await createDictionaryOption(typeCode, { ...values, createdFrom: 'maintenance' });
+        return result.alreadyExists ? `选项「${result.option.label}」已存在` : '选项已创建';
+      }}
+      onUpdate={async (id, values) => {
+        await updateDictionaryOption(typeCode, id, values);
+      }}
+      onToggleStatus={async (row) => {
+        await updateDictionaryOption(typeCode, row.id, {
+          status: row.status === 'enabled' ? 'disabled' : 'enabled',
+        });
+      }}
+      summarize={(r) => r.label}
+      summarizeValues={(v) => `选项：${v.label}`}
+      columns={[
+        { title: '选项', dataIndex: 'label', width: 200 },
+        { title: '编码', dataIndex: 'code', width: 140, render: (v: string | null) => v ?? '—' },
+        { title: '排序', dataIndex: 'sortOrder', width: 80 },
+        { title: '备注', dataIndex: 'remarks', width: 220, render: (v: string | null) => v ?? '—' },
+        {
+          title: '来源',
+          dataIndex: 'createdFrom',
+          width: 130,
+          render: (v: string) => (v === 'inline' ? <Tag color="blue">下拉快速创建</Tag> : '维护界面'),
+        },
+        { title: '状态', dataIndex: 'status', width: 80, render: (v: string) => <StatusTag status={v} /> },
+      ]}
+    />
   );
 }
