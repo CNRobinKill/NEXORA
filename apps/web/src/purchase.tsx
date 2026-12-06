@@ -801,7 +801,7 @@ function PurchaseOrderCreatePage({
             </Form>
           )}
           columns={[
-            { title: '序号', width: 50, render: (_, __, index) => index + 1 },
+            { title: '序号', width: 72, ellipsis: false, render: (_, __, index) => index + 1 },
             {
               title: '产品名称',
               width: 200,
@@ -885,7 +885,7 @@ function PurchaseOrderCreatePage({
           <Col span={16}>
             <Form layout="vertical">
               <Form.Item label="备注（模板自动生成，可增补一行自定义备注）">
-                <div style={{ background: '#fafafa', padding: 12, borderRadius: 6 }}>
+                <div style={{ background: 'var(--nx-surface-muted)', padding: 12, borderRadius: 12 }}>
                   {remarksPreview.map((line, i) => (
                     <Paragraph key={i} style={{ marginBottom: 4 }}>
                       {i + 1}. {line}
@@ -1033,7 +1033,7 @@ function PurchaseOrderDetailPage({
             pagination={false}
             dataSource={order.items}
             columns={[
-              { title: '序号', dataIndex: 'lineNo', width: 60 },
+              { title: '序号', dataIndex: 'lineNo', width: 72, ellipsis: false },
               { title: '产品名称', dataIndex: 'productName', width: 180 },
               {
                 title: '规格型号/等级',

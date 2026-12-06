@@ -17,8 +17,14 @@
   min-width: 100%;
 }
 
+/* Header text never wraps or truncates (narrow columns like 序号 rely on
+ * this together with the ellipsis:false rule in DataTable). */
+.nx-table-scroll .ant-table-thead > tr > th {
+  white-space: nowrap;
+}
+
 .nx-table-scroll .nx-row-selected > td {
-  background: #e6f4ff !important;
+  background: var(--nx-row-selected) !important;
 }
 
 .nx-table-scroll .nx-row-clickable {
@@ -26,9 +32,9 @@
 }
 
 .nx-table-scroll .nx-row-clickable:hover > td {
-  background: #f0f7ff;
+  background: var(--nx-row-hover);
 }
 
 .nx-table-scroll .nx-row-selected:hover > td {
-  background: #e6f4ff !important;
+  background: var(--nx-row-selected) !important;
 }

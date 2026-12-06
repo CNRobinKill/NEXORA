@@ -35,6 +35,8 @@ import {
   type SessionUser,
 } from './api';
 import { DataTable } from './table-editor';
+import { Logo } from './Logo';
+import { ThemeToggle, useThemeMode } from './theme';
 import { PurchaseOrdersPage } from './purchase';
 import { PurchaseRequisitionsPage } from './requisitions';
 import {
@@ -52,6 +54,7 @@ function has(user: SessionUser | null, code: string): boolean {
 }
 
 export default function App() {
+  const { mode } = useThemeMode();
   const [user, setUser] = useState<SessionUser | null>(() => loadSession()?.user ?? null);
   const [page, setPage] = useState<
     | 'home'
@@ -137,11 +140,14 @@ export default function App() {
 
   return (
     <Layout style={{ minHeight: '100vh' }}>
-      <Header style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-        <Text style={{ color: '#fff', fontSize: 18, fontWeight: 600 }}>NEXORA</Text>
+      <Header
+        className="nx-header"
+        style={{ display: 'flex', alignItems: 'center', gap: 12 }}
+      >
+        <Logo />
         <Tag color="gold">一期 · 模块 1 已上线</Tag>
         <span style={{ flex: 1 }} />
-        <Text style={{ color: '#fff' }}>
+        <Text style={{ color: 'var(--nx-text)' }}>
           {user.displayName}（{user.username}）
         </Text>
         {user.roles.map((r) => (
@@ -149,12 +155,13 @@ export default function App() {
             {r}
           </Tag>
         ))}
+        <ThemeToggle />
         <Button size="small" onClick={onLogout}>
           退出登录
         </Button>
       </Header>
       <Layout>
-        <Sider theme="light" width={200}>
+        <Sider theme={mode} width={200} style={{ background: 'var(--nx-surface)' }}>
           <Menu
             mode="inline"
             selectedKeys={[page]}
@@ -224,8 +231,19 @@ function LoginPage({
         style={{ display: 'flex', justifyContent: 'center', alignItems: 'flex-start', padding: 48 }}
       >
         <Card style={{ width: 380 }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              marginBottom: 16,
+            }}
+          >
+            <Logo />
+            <ThemeToggle />
+          </div>
           <Title level={3} style={{ marginTop: 0 }}>
-            NEXORA 登录
+            登录
           </Title>
           <Form layout="vertical" onFinish={onFinish}>
             <Form.Item label="用户名" name="username" rules={[{ required: true }]}>
@@ -275,6 +293,17 @@ function ChangePasswordPage({
         style={{ display: 'flex', justifyContent: 'center', alignItems: 'flex-start', padding: 48 }}
       >
         <Card style={{ width: 400 }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              marginBottom: 16,
+            }}
+          >
+            <Logo />
+            <ThemeToggle />
+          </div>
           <Title level={3} style={{ marginTop: 0 }}>
             首次登录：修改密码
           </Title>

@@ -280,10 +280,10 @@ function MaintenancePage<T extends { id: string; status: string }, V extends obj
     <Space direction="vertical" size={12} style={{ width: '100%' }}>
       <div
         style={{
-          border: '1px solid #d9d9d9',
-          borderRadius: 6,
+          border: '1px solid var(--nx-border)',
+          borderRadius: 12,
           padding: 12,
-          background: '#fafafa',
+          background: 'var(--nx-surface-muted)',
         }}
       >
         <Space style={{ marginBottom: 12, width: '100%', justifyContent: 'space-between' }}>

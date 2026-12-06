@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-label="NEXORA">
+  <defs>
+    <linearGradient id="nx-bg" x1="0" y1="0" x2="240" y2="240" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0A84FF"/>
+      <stop offset="0.52" stop-color="#5E5CE6"/>
+      <stop offset="1" stop-color="#BF5AF2"/>
+    </linearGradient>
+  </defs>
+  <!-- iOS squircle app-icon body -->
+  <rect x="8" y="8" width="224" height="224" rx="56" fill="url(#nx-bg)"/>
+  <!-- "N" drawn as connected nodes (Nexus / connection) -->
+  <path d="M74 168 L74 72 L166 168 L166 72" fill="none" stroke="#FFFFFF" stroke-width="17"
+        stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="74" cy="168" r="13" fill="#FFFFFF"/>
+  <circle cx="74" cy="72" r="13" fill="#FFFFFF"/>
+  <circle cx="166" cy="168" r="13" fill="#FFFFFF"/>
+  <circle cx="166" cy="72" r="13" fill="#FFFFFF"/>
+</svg>

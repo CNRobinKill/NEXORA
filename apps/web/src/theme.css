@@ -1,0 +1,47 @@
+/*
+ * Theme variables (iOS style, light/dark). The active theme is written to
+ * <html data-theme="light|dark"> by ThemeProvider (theme.tsx); antd colors
+ * come from the ConfigProvider algorithm + tokens, these variables carry
+ * the layout-level colors used by custom CSS / inline styles so nothing
+ * stays hard-coded to one scheme.
+ */
+:root,
+:root[data-theme='light'] {
+  --nx-bg-layout: #f2f2f7;
+  --nx-surface: #ffffff;
+  --nx-surface-muted: #f2f2f7;
+  --nx-border: #d1d1d6;
+  --nx-text: #1c1c1e;
+  --nx-header-bg: rgba(255, 255, 255, 0.72);
+  --nx-row-selected: #e3efff;
+  --nx-row-hover: #eef5ff;
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --nx-bg-layout: #000000;
+  --nx-surface: #1c1c1e;
+  --nx-surface-muted: #2c2c2e;
+  --nx-border: #38383a;
+  --nx-text: #f2f2f7;
+  --nx-header-bg: rgba(28, 28, 30, 0.72);
+  --nx-row-selected: #0a2a4d;
+  --nx-row-hover: #12283f;
+  color-scheme: dark;
+}
+
+html,
+body {
+  background: var(--nx-bg-layout);
+}
+
+/* iOS frosted-glass top bar */
+.nx-header {
+  background: var(--nx-header-bg) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  border-bottom: 1px solid var(--nx-border);
+  position: sticky;
+  top: 0;
+  z-index: 100;
+}

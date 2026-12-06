@@ -1,7 +1,8 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { ConfigProvider } from 'antd';
 import App from './App';
+import { ThemeProvider } from './theme';
+import './theme.css';
 import './table.css';
 
 const rootEl = document.getElementById('root');
@@ -11,8 +12,8 @@ if (!rootEl) {
 
 createRoot(rootEl).render(
   <React.StrictMode>
-    <ConfigProvider>
+    <ThemeProvider>
       <App />
-    </ConfigProvider>
+    </ThemeProvider>
   </React.StrictMode>,
 );

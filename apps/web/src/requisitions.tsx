@@ -438,7 +438,7 @@ function PurchaseRequisitionCreatePage({
             </Form>
           )}
           columns={[
-            { title: '序号', width: 50, render: (_, __, index) => index + 1 },
+            { title: '序号', width: 72, ellipsis: false, render: (_, __, index) => index + 1 },
             { title: '产品名称', width: 190, render: (_, item) => item.productName || '—' },
             { title: '规格型号/等级', width: 140, render: (_, item) => item.specGrade || '—' },
             { title: '制造工厂', width: 160, render: (_, item) => item.manufacturerName || '—' },
@@ -602,7 +602,7 @@ function PurchaseRequisitionDetailPage({
             pagination={false}
             dataSource={pr.items}
             columns={[
-              { title: '序号', dataIndex: 'lineNo', width: 60 },
+              { title: '序号', dataIndex: 'lineNo', width: 72, ellipsis: false },
               { title: '产品名称', dataIndex: 'productName', width: 180 },
               {
                 title: '规格型号/等级',

@@ -25,11 +25,25 @@ export function DataTable<T extends object>({
   onRowSelect,
   ...rest
 }: DataTableProps<T>) {
-  const normalized = columns.map((col) => ({
-    ellipsis: true,
-    width: 120,
-    ...col,
-  })) as ColumnsType<T>;
+  const normalized = columns.map((col) => {
+    const merged = {
+      ellipsis: true,
+      width: 120,
+      ...col,
+    };
+    // Narrow columns (<= 72px) must never ellipsis-truncate their header:
+    // cell padding alone is 32px, so e.g. a 50px 序号 column leaves only
+    // 18px for a ~28px two-character header (bug fixed 2026-12-07).
+    // An explicitly set ellipsis on the column definition always wins.
+    if (
+      col.ellipsis === undefined &&
+      typeof merged.width === 'number' &&
+      merged.width <= 72
+    ) {
+      merged.ellipsis = false;
+    }
+    return merged;
+  }) as ColumnsType<T>;
   const totalWidth = normalized.reduce(
     (sum, col) => sum + (typeof col.width === 'number' ? col.width : 120),
     0,
@@ -213,10 +227,10 @@ export function TableEditor<T extends object>({
     <Space direction="vertical" size={12} style={{ width: '100%' }}>
       <div
         style={{
-          border: '1px solid #d9d9d9',
-          borderRadius: 6,
+          border: '1px solid var(--nx-border)',
+          borderRadius: 12,
           padding: 12,
-          background: '#fafafa',
+          background: 'var(--nx-surface-muted)',
         }}
       >
         <Space style={{ marginBottom: 12 }}>
