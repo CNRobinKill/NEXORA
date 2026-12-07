@@ -173,7 +173,7 @@ export function CreatableSelect({
         showSearch
         allowClear={allowClear}
         placeholder={placeholder}
-        style={style}
+        style={{ width: '100%', ...style }}
         value={value}
         options={selectOptions}
         filterOption={(input, option) =>
@@ -335,7 +335,7 @@ export function ArchiveSelect({
         showSearch
         allowClear
         placeholder={placeholder}
-        style={style}
+        style={{ width: '100%', ...style }}
         value={value}
         options={[
           ...records.map((r) => ({

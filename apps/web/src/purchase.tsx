@@ -44,6 +44,7 @@ import {
 } from './api';
 import { ArchiveSelect, CreatableSelect } from './creatable-select';
 import { DataTable, TableEditor } from './table-editor';
+import { NxDateInput } from './date-input';
 
 const { Text, Paragraph } = Typography;
 
@@ -532,17 +533,17 @@ function PurchaseOrderCreatePage({
       <Card title="新建采购订单">
         <Form layout="vertical">
           <Row gutter={16}>
-            <Col span={6}>
+            <Col xs={24} sm={12} lg={6}>
               <Form.Item label="采购订单编号 PO No.">
                 <Input value="保存后自动生成（FG-日期-序号）" disabled />
               </Form.Item>
             </Col>
-            <Col span={6}>
+            <Col xs={24} sm={12} lg={6}>
               <Form.Item label="订单日期" required>
-                <Input type="date" value={orderDate} onChange={(e) => setOrderDate(e.target.value)} />
+                <NxDateInput value={orderDate} onChange={setOrderDate} />
               </Form.Item>
             </Col>
-            <Col span={6}>
+            <Col xs={24} sm={12} lg={6}>
               <Form.Item label="币种">
                 <CreatableSelect
                   typeCode="currency"
@@ -551,12 +552,12 @@ function PurchaseOrderCreatePage({
                 />
               </Form.Item>
             </Col>
-            <Col span={6}>
+            <Col xs={24} sm={12} lg={6}>
               <Form.Item label="税率 %（含税价）">
                 <Input value={taxRate} onChange={(e) => setTaxRate(e.target.value)} />
               </Form.Item>
             </Col>
-            <Col span={8}>
+            <Col xs={24} sm={12} lg={8}>
               <Form.Item label="交货方式 Incoterms">
                 <CreatableSelect
                   typeCode="incoterms"
@@ -565,7 +566,7 @@ function PurchaseOrderCreatePage({
                 />
               </Form.Item>
             </Col>
-            <Col span={8}>
+            <Col xs={24} sm={12} lg={8}>
               <Form.Item label="付款方式">
                 <CreatableSelect
                   typeCode="payment_terms"
@@ -574,13 +575,9 @@ function PurchaseOrderCreatePage({
                 />
               </Form.Item>
             </Col>
-            <Col span={8}>
+            <Col xs={24} sm={12} lg={8}>
               <Form.Item label="预计交货期">
-                <Input
-                  type="date"
-                  value={expectedDeliveryDate}
-                  onChange={(e) => setExpectedDeliveryDate(e.target.value)}
-                />
+                <NxDateInput value={expectedDeliveryDate} onChange={setExpectedDeliveryDate} />
               </Form.Item>
             </Col>
           </Row>
@@ -588,7 +585,7 @@ function PurchaseOrderCreatePage({
       </Card>
 
       <Row gutter={16}>
-        <Col span={12}>
+        <Col xs={24} lg={12}>
           <Card title="卖方信息（供应商）">
             <Form layout="vertical">
               <Form.Item label="选择供应商（找不到可输入新名称快速建档）" required>
@@ -606,17 +603,17 @@ function PurchaseOrderCreatePage({
                 <Input value={seller.address} onChange={(e) => setSeller({ ...seller, address: e.target.value })} />
               </Form.Item>
               <Row gutter={12}>
-                <Col span={8}>
+                <Col xs={24} sm={12} lg={8}>
                   <Form.Item label="联系人">
                     <Input value={seller.contactName} onChange={(e) => setSeller({ ...seller, contactName: e.target.value })} />
                   </Form.Item>
                 </Col>
-                <Col span={8}>
+                <Col xs={24} sm={12} lg={8}>
                   <Form.Item label="电话">
                     <Input value={seller.phone} onChange={(e) => setSeller({ ...seller, phone: e.target.value })} />
                   </Form.Item>
                 </Col>
-                <Col span={8}>
+                <Col xs={24} sm={12} lg={8}>
                   <Form.Item label="邮箱">
                     <Input value={seller.email} onChange={(e) => setSeller({ ...seller, email: e.target.value })} />
                   </Form.Item>
@@ -625,7 +622,7 @@ function PurchaseOrderCreatePage({
             </Form>
           </Card>
         </Col>
-        <Col span={12}>
+        <Col xs={24} lg={12}>
           <Card title="买方信息（默认主体，只读）" style={{ height: '100%' }}>
             <Descriptions column={1} size="small">
               <Descriptions.Item label="公司名称">{BUYER_DEFAULT.buyerCompanyName}</Descriptions.Item>
@@ -647,17 +644,17 @@ function PurchaseOrderCreatePage({
                 <Input value={delivery.address} onChange={(e) => setDelivery({ ...delivery, address: e.target.value })} />
               </Form.Item>
               <Row gutter={12}>
-                <Col span={10}>
+                <Col xs={24} sm={12} lg={10}>
                   <Form.Item label="收货公司">
                     <Input value={delivery.company} onChange={(e) => setDelivery({ ...delivery, company: e.target.value })} />
                   </Form.Item>
                 </Col>
-                <Col span={7}>
+                <Col xs={24} sm={12} lg={7}>
                   <Form.Item label="收货人">
                     <Input value={delivery.name} onChange={(e) => setDelivery({ ...delivery, name: e.target.value })} />
                   </Form.Item>
                 </Col>
-                <Col span={7}>
+                <Col xs={24} sm={12} lg={7}>
                   <Form.Item label="收货电话">
                     <Input value={delivery.phone} onChange={(e) => setDelivery({ ...delivery, phone: e.target.value })} />
                   </Form.Item>
@@ -698,7 +695,7 @@ function PurchaseOrderCreatePage({
           renderEditor={(d, patch) => (
             <Form layout="vertical">
               <Row gutter={12}>
-                <Col span={8}>
+                <Col xs={24} sm={12} lg={8}>
                   <Form.Item label="产品（从物料中选择，可选）">
                     <Select
                       allowClear
@@ -720,7 +717,7 @@ function PurchaseOrderCreatePage({
                     />
                   </Form.Item>
                 </Col>
-                <Col span={8}>
+                <Col xs={24} sm={12} lg={8}>
                   <Form.Item label="产品名称" required>
                     <Input
                       placeholder="产品名称"
@@ -729,17 +726,17 @@ function PurchaseOrderCreatePage({
                     />
                   </Form.Item>
                 </Col>
-                <Col span={8}>
+                <Col xs={24} sm={12} lg={8}>
                   <Form.Item label="规格型号/等级">
                     <Input value={d.specGrade} onChange={(e) => patch({ specGrade: e.target.value })} />
                   </Form.Item>
                 </Col>
-                <Col span={5}>
+                <Col xs={24} sm={12} lg={6}>
                   <Form.Item label="CAS号">
                     <Input value={d.casNo} onChange={(e) => patch({ casNo: e.target.value })} />
                   </Form.Item>
                 </Col>
-                <Col span={5}>
+                <Col xs={24} sm={12} lg={6}>
                   <Form.Item label="包装">
                     <Input
                       placeholder="如 220kg/drum"
@@ -748,7 +745,7 @@ function PurchaseOrderCreatePage({
                     />
                   </Form.Item>
                 </Col>
-                <Col span={5}>
+                <Col xs={24} sm={12} lg={6}>
                   <Form.Item label="数量" required>
                     <Input value={d.quantity} onChange={(e) => patch({ quantity: e.target.value })} />
                     <Text type="secondary" style={{ fontSize: 12 }}>
@@ -756,7 +753,7 @@ function PurchaseOrderCreatePage({
                     </Text>
                   </Form.Item>
                 </Col>
-                <Col span={4}>
+                <Col xs={24} sm={6} lg={4}>
                   <Form.Item label="单位">
                     <CreatableSelect
                       typeCode="unit"
@@ -765,7 +762,7 @@ function PurchaseOrderCreatePage({
                     />
                   </Form.Item>
                 </Col>
-                <Col span={5}>
+                <Col xs={24} sm={12} lg={6}>
                   <Form.Item label="含税单价">
                     <Input
                       value={d.unitPriceTaxIncluded}
@@ -773,22 +770,18 @@ function PurchaseOrderCreatePage({
                     />
                   </Form.Item>
                 </Col>
-                <Col span={5}>
+                <Col xs={24} sm={12} lg={6}>
                   <Form.Item label="含税金额（自动）">
                     <Input value={lineAmount(d) ? formatMoney(lineAmount(d) as string) : '—'} disabled />
                   </Form.Item>
                 </Col>
-                <Col span={5}>
+                <Col xs={24} sm={12} lg={6}>
                   <Form.Item label="交货期">
-                    <Input
-                      type="date"
-                      value={d.lineDeliveryDate}
-                      onChange={(e) => patch({ lineDeliveryDate: e.target.value })}
-                    />
+                    <NxDateInput value={d.lineDeliveryDate} onChange={(v) => patch({ lineDeliveryDate: v })} />
                   </Form.Item>
                 </Col>
                 {d.sourcePrNo && (
-                  <Col span={9}>
+                  <Col xs={24} sm={12} lg={9}>
                     <Form.Item label="来源">
                       <Tag color="blue">
                         来源请购单 {d.sourcePrNo}
@@ -859,7 +852,7 @@ function PurchaseOrderCreatePage({
 
       <Card title="合计与备注">
         <Row gutter={16}>
-          <Col span={8}>
+          <Col xs={24} sm={12} lg={8}>
             <Form layout="vertical">
               <Form.Item label="人民币合计（含税）">
                 <InputNumber
@@ -882,7 +875,7 @@ function PurchaseOrderCreatePage({
               </Form.Item>
             </Form>
           </Col>
-          <Col span={16}>
+          <Col xs={24} sm={24} lg={16}>
             <Form layout="vertical">
               <Form.Item label="备注（模板自动生成，可增补一行自定义备注）">
                 <div style={{ background: 'var(--nx-surface-muted)', padding: 12, borderRadius: 12 }}>

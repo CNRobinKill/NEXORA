@@ -31,8 +31,65 @@
 }
 
 html,
-body {
+body,
+#root {
+  /* Site minimum width = iPhone 6.3" logical width (design 2026-12-08):
+     below 402px the page scrolls as a whole instead of compressing. */
+  min-width: 402px;
   background: var(--nx-bg-layout);
+}
+
+/* Bottom tab bar (phone tier): fixed, frosted glass, theme-aware */
+.nx-tabbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 100;
+  min-width: 402px;
+  background: var(--nx-header-bg);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  border-top: 1px solid var(--nx-border);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.nx-tabbar .ant-menu {
+  background: transparent;
+  border-bottom: none;
+  justify-content: space-around;
+}
+.nx-tabbar .ant-menu-item {
+  display: flex !important;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+  line-height: 1.25;
+  padding: 4px 10px !important;
+  margin: 2px 0 !important;
+  font-size: 11px;
+}
+.nx-tabbar .ant-menu-item .anticon {
+  font-size: 20px;
+  margin: 0 !important;
+}
+
+/* Master-data maintenance editor: fields flow into responsive columns
+   (1 col on phone, 2 on rail tier, 3 on full tier) instead of one tall
+   stack; every control already renders at width:100% inside its cell. */
+.nx-maint-form {
+  display: grid;
+  grid-template-columns: 1fr;
+  column-gap: 16px;
+}
+@media (min-width: 744px) {
+  .nx-maint-form {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+@media (min-width: 1200px) {
+  .nx-maint-form {
+    grid-template-columns: 1fr 1fr 1fr;
+  }
 }
 
 /* iOS frosted-glass top bar */

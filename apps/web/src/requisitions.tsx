@@ -32,6 +32,7 @@ import {
 } from './api';
 import { ArchiveSelect, CreatableSelect } from './creatable-select';
 import { DataTable, TableEditor } from './table-editor';
+import { NxDateInput } from './date-input';
 import { hasPerm } from './purchase';
 
 const { Paragraph, Text } = Typography;
@@ -282,27 +283,27 @@ function PurchaseRequisitionCreatePage({
       <Card title="新建请购单">
         <Form layout="vertical">
           <Row gutter={16}>
-            <Col span={6}>
+            <Col xs={24} sm={12} lg={6}>
               <Form.Item label="请购单号">
                 <Input value="保存后自动生成（PR-日期-序号）" disabled />
               </Form.Item>
             </Col>
-            <Col span={6}>
+            <Col xs={24} sm={12} lg={6}>
               <Form.Item label="申请日期" required>
-                <Input type="date" value={requestDate} onChange={(e) => setRequestDate(e.target.value)} />
+                <NxDateInput value={requestDate} onChange={setRequestDate} />
               </Form.Item>
             </Col>
-            <Col span={6}>
+            <Col xs={24} sm={12} lg={6}>
               <Form.Item label="申请部门">
                 <Input value={department} onChange={(e) => setDepartment(e.target.value)} placeholder="如 生产部 / 采购部" />
               </Form.Item>
             </Col>
-            <Col span={6}>
+            <Col xs={24} sm={12} lg={6}>
               <Form.Item label="期望到货日期">
-                <Input type="date" value={expectedDate} onChange={(e) => setExpectedDate(e.target.value)} />
+                <NxDateInput value={expectedDate} onChange={setExpectedDate} />
               </Form.Item>
             </Col>
-            <Col span={24}>
+            <Col xs={24}>
               <Form.Item label="请购事由 / 用途">
                 <Input value={purpose} onChange={(e) => setPurpose(e.target.value)} placeholder="如 12 月 PP 生产备料" />
               </Form.Item>
@@ -334,7 +335,7 @@ function PurchaseRequisitionCreatePage({
           renderEditor={(d, patch) => (
             <Form layout="vertical">
               <Row gutter={12}>
-                <Col span={8}>
+                <Col xs={24} sm={12} lg={8}>
                   <Form.Item label="产品（从物料中选择，可选）">
                     <Select
                       allowClear
@@ -356,7 +357,7 @@ function PurchaseRequisitionCreatePage({
                     />
                   </Form.Item>
                 </Col>
-                <Col span={8}>
+                <Col xs={24} sm={12} lg={8}>
                   <Form.Item label="产品名称" required>
                     <Input
                       placeholder="产品名称"
@@ -365,12 +366,12 @@ function PurchaseRequisitionCreatePage({
                     />
                   </Form.Item>
                 </Col>
-                <Col span={8}>
+                <Col xs={24} sm={12} lg={8}>
                   <Form.Item label="规格型号/等级">
                     <Input value={d.specGrade} onChange={(e) => patch({ specGrade: e.target.value })} />
                   </Form.Item>
                 </Col>
-                <Col span={6}>
+                <Col xs={24} sm={12} lg={6}>
                   <Form.Item label="制造工厂">
                     <ArchiveSelect
                       kind="manufacturer"
@@ -383,12 +384,12 @@ function PurchaseRequisitionCreatePage({
                     />
                   </Form.Item>
                 </Col>
-                <Col span={4}>
+                <Col xs={24} sm={6} lg={4}>
                   <Form.Item label="请购数量" required>
                     <Input value={d.quantity} onChange={(e) => patch({ quantity: e.target.value })} />
                   </Form.Item>
                 </Col>
-                <Col span={4}>
+                <Col xs={24} sm={6} lg={4}>
                   <Form.Item label="单位">
                     <CreatableSelect
                       typeCode="unit"
@@ -398,7 +399,7 @@ function PurchaseRequisitionCreatePage({
                     />
                   </Form.Item>
                 </Col>
-                <Col span={4}>
+                <Col xs={24} sm={6} lg={4}>
                   <Form.Item label="预估单价">
                     <Input
                       value={d.estimatedUnitPrice}
@@ -407,16 +408,12 @@ function PurchaseRequisitionCreatePage({
                     />
                   </Form.Item>
                 </Col>
-                <Col span={6}>
+                <Col xs={24} sm={12} lg={6}>
                   <Form.Item label="需求日期">
-                    <Input
-                      type="date"
-                      value={d.needDate}
-                      onChange={(e) => patch({ needDate: e.target.value })}
-                    />
+                    <NxDateInput value={d.needDate} onChange={(v) => patch({ needDate: v })} />
                   </Form.Item>
                 </Col>
-                <Col span={8}>
+                <Col xs={24} sm={12} lg={8}>
                   <Form.Item label="建议供应商">
                     <ArchiveSelect
                       kind="supplier"
@@ -429,7 +426,7 @@ function PurchaseRequisitionCreatePage({
                     />
                   </Form.Item>
                 </Col>
-                <Col span={16}>
+                <Col xs={24} sm={24} lg={16}>
                   <Form.Item label="备注">
                     <Input value={d.remarks} onChange={(e) => patch({ remarks: e.target.value })} />
                   </Form.Item>

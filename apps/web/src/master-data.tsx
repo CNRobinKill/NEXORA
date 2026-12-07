@@ -295,7 +295,7 @@ function MaintenancePage<T extends { id: string; status: string }, V extends obj
           </Space>
           <InlineCreateSwitch typeCode={typeCode} user={user} />
         </Space>
-        <Form form={form} layout="vertical" onFinish={onFinish} onValuesChange={() => setDirty(true)}>
+        <Form form={form} layout="vertical" className="nx-maint-form" onFinish={onFinish} onValuesChange={() => setDirty(true)}>
           {renderFields()}
           <Space>
             <Button

@@ -7,6 +7,11 @@ import {
   type ReactNode,
 } from 'react';
 import { ConfigProvider, Segmented, theme as antdTheme } from 'antd';
+import zhCN from 'antd/locale/zh_CN';
+import dayjs from 'dayjs';
+import 'dayjs/locale/zh-cn';
+
+dayjs.locale('zh-cn');
 
 export type ThemeMode = 'light' | 'dark';
 
@@ -63,6 +68,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   return (
     <ThemeContext.Provider value={value}>
       <ConfigProvider
+        locale={zhCN}
         theme={{
           algorithm: dark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
           token: {

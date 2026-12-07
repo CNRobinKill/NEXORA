@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   Alert,
   Button,
   Card,
   Checkbox,
+  Drawer,
   Form,
   Input,
   Layout,
@@ -12,9 +13,18 @@ import {
   Select,
   Space,
   Tag,
+  Tooltip,
   Typography,
   message,
 } from 'antd';
+import type { MenuProps } from 'antd';
+import {
+  DatabaseOutlined,
+  HomeOutlined,
+  LogoutOutlined,
+  SafetyCertificateOutlined,
+  ShoppingCartOutlined,
+} from '@ant-design/icons';
 import type { Product, RoleView, UserView } from '@nexora/shared';
 import {
   changePassword,
@@ -36,6 +46,7 @@ import {
 } from './api';
 import { DataTable } from './table-editor';
 import { Logo } from './Logo';
+import { useViewportTier } from './layout';
 import { ThemeToggle, useThemeMode } from './theme';
 import { PurchaseOrdersPage } from './purchase';
 import { PurchaseRequisitionsPage } from './requisitions';
@@ -49,25 +60,28 @@ import {
 const { Header, Sider, Content } = Layout;
 const { Title, Paragraph, Text } = Typography;
 
+type PageKey =
+  | 'home'
+  | 'products'
+  | 'admin'
+  | 'purchase-orders'
+  | 'purchase-requisitions'
+  | 'suppliers'
+  | 'manufacturers'
+  | 'warehouses'
+  | 'dictionaries';
+
 function has(user: SessionUser | null, code: string): boolean {
   return !!user && user.permissions.includes(code);
 }
 
 export default function App() {
   const { mode } = useThemeMode();
+  const tier = useViewportTier();
   const [user, setUser] = useState<SessionUser | null>(() => loadSession()?.user ?? null);
-  const [page, setPage] = useState<
-    | 'home'
-    | 'products'
-    | 'admin'
-    | 'purchase-orders'
-    | 'purchase-requisitions'
-    | 'suppliers'
-    | 'manufacturers'
-    | 'warehouses'
-    | 'dictionaries'
-  >('home');
+  const [page, setPage] = useState<PageKey>('home');
   const [health, setHealth] = useState<HealthStatus | null>(null);
+  const [tabGroup, setTabGroup] = useState<'master-data' | 'purchase' | null>(null);
 
   useEffect(() => {
     fetchHealth()
@@ -114,16 +128,24 @@ export default function App() {
     ...(has(user, 'dictionary:read') ? [{ key: 'dictionaries', label: '字典维护' }] : []),
   ];
 
-  const menuItems = [
-    { key: 'home', label: '首页' },
+  const menuItems: MenuProps['items'] = [
+    { key: 'home', label: '首页', icon: <HomeOutlined /> },
     ...(masterDataChildren.length > 0
-      ? [{ key: 'master-data', label: '基础资料', children: masterDataChildren }]
+      ? [
+          {
+            key: 'master-data',
+            label: '基础资料',
+            icon: <DatabaseOutlined />,
+            children: masterDataChildren,
+          },
+        ]
       : []),
     ...(has(user, 'purchase:view') || has(user, 'purchase:create') || has(user, 'purchase_requisition:view')
       ? [
           {
             key: 'purchase',
             label: '采购',
+            icon: <ShoppingCartOutlined />,
             children: [
               ...(has(user, 'purchase_requisition:view')
                 ? [{ key: 'purchase-requisitions', label: '请购单' }]
@@ -134,9 +156,53 @@ export default function App() {
         ]
       : []),
     ...(has(user, 'user:read') || has(user, 'role:read')
-      ? [{ key: 'admin', label: '权限管理' }]
+      ? [{ key: 'admin', label: '权限管理', icon: <SafetyCertificateOutlined /> }]
       : []),
   ];
+
+  // Phone tier bottom tab bar: one entry per top-level item; groups open a
+  // bottom drawer listing their children instead of navigating directly.
+  const tabItems: MenuProps['items'] = (menuItems ?? [])
+    .filter((item) => item && 'key' in item)
+    .map((item) => {
+      const it = item as { key: string; label: ReactNode; icon?: ReactNode };
+      return { key: it.key, label: it.label, icon: it.icon };
+    });
+  const activeTab =
+    page === 'home'
+      ? 'home'
+      : page === 'admin'
+        ? 'admin'
+        : page.startsWith('purchase-')
+          ? 'purchase'
+          : 'master-data';
+  const tabGroupChildren =
+    tabGroup === 'master-data'
+      ? masterDataChildren
+      : tabGroup === 'purchase'
+        ? [
+            ...(has(user, 'purchase_requisition:view')
+              ? [{ key: 'purchase-requisitions', label: '请购单' }]
+              : []),
+            { key: 'purchase-orders', label: '采购订单' },
+          ]
+        : [];
+
+  const logoutButton =
+    tier === 'full' ? (
+      <Button size="small" onClick={onLogout}>
+        退出登录
+      </Button>
+    ) : (
+      <Tooltip title="退出登录">
+        <Button
+          size="small"
+          aria-label="退出登录"
+          icon={<LogoutOutlined />}
+          onClick={onLogout}
+        />
+      </Tooltip>
+    );
 
   return (
     <Layout style={{ minHeight: '100vh' }}>
@@ -144,32 +210,48 @@ export default function App() {
         className="nx-header"
         style={{ display: 'flex', alignItems: 'center', gap: 12 }}
       >
-        <Logo />
-        <Tag color="gold">一期 · 模块 1 已上线</Tag>
+        <Logo showWordmark={tier !== 'phone'} />
+        {tier === 'full' && <Tag color="gold">一期 · 模块 1 已上线</Tag>}
         <span style={{ flex: 1 }} />
-        <Text style={{ color: 'var(--nx-text)' }}>
-          {user.displayName}（{user.username}）
-        </Text>
-        {user.roles.map((r) => (
-          <Tag key={r} color="blue">
-            {r}
-          </Tag>
-        ))}
+        {tier !== 'phone' && (
+          <Text
+            style={{
+              color: 'var(--nx-text)',
+              maxWidth: tier === 'rail' ? 140 : undefined,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {user.displayName}（{user.username}）
+          </Text>
+        )}
+        {tier === 'full' &&
+          user.roles.map((r) => (
+            <Tag key={r} color="blue">
+              {r}
+            </Tag>
+          ))}
         <ThemeToggle />
-        <Button size="small" onClick={onLogout}>
-          退出登录
-        </Button>
+        {logoutButton}
       </Header>
       <Layout>
-        <Sider theme={mode} width={200} style={{ background: 'var(--nx-surface)' }}>
-          <Menu
-            mode="inline"
-            selectedKeys={[page]}
-            items={menuItems}
-            onClick={(e) => setPage(e.key as typeof page)}
-          />
-        </Sider>
-        <Content style={{ padding: 24 }}>
+        {tier !== 'phone' && (
+          <Sider
+            theme={mode}
+            width={tier === 'full' ? 232 : 76}
+            style={{ background: 'var(--nx-surface)' }}
+          >
+            <Menu
+              mode="inline"
+              inlineCollapsed={tier === 'rail'}
+              selectedKeys={[page]}
+              items={menuItems}
+              onClick={(e) => setPage(e.key as PageKey)}
+            />
+          </Sider>
+        )}
+        <Content style={{ padding: tier === 'phone' ? '24px 24px 88px' : 24 }}>
           {page === 'home' && (
             <Card title="工作台">
               <Paragraph>
@@ -201,6 +283,48 @@ export default function App() {
           {page === 'admin' && <AdminPage user={user} />}
         </Content>
       </Layout>
+      {tier === 'phone' && (
+        <>
+          <nav className="nx-tabbar" aria-label="主导航">
+            <Menu
+              mode="horizontal"
+              selectedKeys={[activeTab]}
+              items={tabItems}
+              onClick={(e) => {
+                if (e.key === 'master-data' || e.key === 'purchase') {
+                  setTabGroup(e.key);
+                } else {
+                  setPage(e.key as PageKey);
+                }
+              }}
+            />
+          </nav>
+          <Drawer
+            placement="bottom"
+            height="auto"
+            open={tabGroup !== null}
+            onClose={() => setTabGroup(null)}
+            title={tabGroup === 'master-data' ? '基础资料' : '采购'}
+          >
+            <Space direction="vertical" size={8} style={{ width: '100%' }}>
+              {tabGroupChildren.map((child) => (
+                <Button
+                  key={child.key}
+                  block
+                  size="large"
+                  type={page === child.key ? 'primary' : 'default'}
+                  onClick={() => {
+                    setPage(child.key as PageKey);
+                    setTabGroup(null);
+                  }}
+                >
+                  {child.label}
+                </Button>
+              ))}
+            </Space>
+          </Drawer>
+        </>
+      )}
     </Layout>
   );
 }
@@ -228,9 +352,9 @@ function LoginPage({
   return (
     <Layout style={{ minHeight: '100vh' }}>
       <Content
-        style={{ display: 'flex', justifyContent: 'center', alignItems: 'flex-start', padding: 48 }}
+        style={{ display: 'flex', justifyContent: 'center', alignItems: 'flex-start', padding: '48px 16px' }}
       >
-        <Card style={{ width: 380 }}>
+        <Card style={{ width: 'min(380px, calc(100vw - 32px))' }}>
           <div
             style={{
               display: 'flex',
@@ -290,9 +414,9 @@ function ChangePasswordPage({
   return (
     <Layout style={{ minHeight: '100vh' }}>
       <Content
-        style={{ display: 'flex', justifyContent: 'center', alignItems: 'flex-start', padding: 48 }}
+        style={{ display: 'flex', justifyContent: 'center', alignItems: 'flex-start', padding: '48px 16px' }}
       >
-        <Card style={{ width: 400 }}>
+        <Card style={{ width: 'min(400px, calc(100vw - 32px))' }}>
           <div
             style={{
               display: 'flex',
@@ -401,7 +525,7 @@ function ProductsPage({ user }: { user: SessionUser }) {
           },
         ]}
       />
-      <Modal title="新建商品" open={open} footer={null} onCancel={() => setOpen(false)}>
+      <Modal title="新建商品" open={open} footer={null} width="min(520px, calc(100vw - 32px))" onCancel={() => setOpen(false)}>
         <Form layout="vertical" onFinish={onCreate}>
           <Form.Item label="SKU" name="sku" rules={[{ required: true }]}>
             <Input placeholder="如 CCL-001" />
@@ -593,7 +717,7 @@ function AdminPage({ user }: { user: SessionUser }) {
         />
       </Card>
 
-      <Modal title="新建用户" open={createOpen} footer={null} onCancel={() => setCreateOpen(false)}>
+      <Modal title="新建用户" open={createOpen} footer={null} width="min(520px, calc(100vw - 32px))" onCancel={() => setCreateOpen(false)}>
         <Form layout="vertical" onFinish={onCreateUser}>
           <Form.Item label="用户名" name="username" rules={[{ required: true, min: 3 }]}>
             <Input />
@@ -621,7 +745,7 @@ function AdminPage({ user }: { user: SessionUser }) {
         open={!!permRole}
         onCancel={() => setPermRole(null)}
         onOk={() => void onSavePermissions()}
-        width={720}
+        width="min(720px, calc(100vw - 32px))"
       >
         <Checkbox.Group
           options={permissionOptions}
