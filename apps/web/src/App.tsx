@@ -4,7 +4,6 @@ import {
   Button,
   Card,
   Checkbox,
-  Drawer,
   Form,
   Input,
   Layout,
@@ -299,30 +298,34 @@ export default function App() {
               }}
             />
           </nav>
-          <Drawer
-            placement="bottom"
-            height="auto"
-            open={tabGroup !== null}
-            onClose={() => setTabGroup(null)}
-            title={tabGroup === 'master-data' ? '基础资料' : '采购'}
-          >
-            <Space direction="vertical" size={8} style={{ width: '100%' }}>
-              {tabGroupChildren.map((child) => (
-                <Button
-                  key={child.key}
-                  block
-                  size="large"
-                  type={page === child.key ? 'primary' : 'default'}
-                  onClick={() => {
-                    setPage(child.key as PageKey);
-                    setTabGroup(null);
-                  }}
-                >
-                  {child.label}
-                </Button>
-              ))}
-            </Space>
-          </Drawer>
+          {tabGroup !== null && (
+            <>
+              {/* Custom bottom sheet instead of antd Drawer: Drawer locks
+                  body scroll, the page scrollbar disappears and the whole
+                  layout shifts width. This sheet never touches body scroll,
+                  so the background stays exactly where it was. */}
+              <div className="nx-sheet-mask" onClick={() => setTabGroup(null)} />
+              <div className="nx-sheet" role="dialog" aria-label={tabGroup === 'master-data' ? '基础资料' : '采购'}>
+                <div className="nx-sheet-title">{tabGroup === 'master-data' ? '基础资料' : '采购'}</div>
+                <Space direction="vertical" size={8} style={{ width: '100%' }}>
+                  {tabGroupChildren.map((child) => (
+                    <Button
+                      key={child.key}
+                      block
+                      size="large"
+                      type={page === child.key ? 'primary' : 'default'}
+                      onClick={() => {
+                        setPage(child.key as PageKey);
+                        setTabGroup(null);
+                      }}
+                    >
+                      {child.label}
+                    </Button>
+                  ))}
+                </Space>
+              </div>
+            </>
+          )}
         </>
       )}
     </Layout>

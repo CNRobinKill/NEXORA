@@ -56,21 +56,65 @@ body,
 .nx-tabbar .ant-menu {
   background: transparent;
   border-bottom: none;
-  justify-content: space-around;
+  display: flex;
 }
+/* Equal-width cells: each tab takes exactly 1/4 of the bar and its icon +
+   label stack is centred in that cell. (Was space-around with content-width
+   items, so the four groups sat at uneven positions.) */
 .nx-tabbar .ant-menu-item {
+  flex: 1 1 0 !important;
   display: flex !important;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 0;
   line-height: 1.25;
-  padding: 4px 10px !important;
+  padding: 4px 0 !important;
   margin: 2px 0 !important;
   font-size: 11px;
+  text-align: center;
+}
+/* antd keeps the horizontal-mode icon-to-label gap (margin-inline-start)
+   on the title span; in the stacked tab layout that pushes the label
+   right of the icon, so the pair looks off-centre. Remove it here. */
+.nx-tabbar .ant-menu-item .ant-menu-title-content {
+  margin-inline-start: 0 !important;
 }
 .nx-tabbar .ant-menu-item .anticon {
   font-size: 20px;
   margin: 0 !important;
+  line-height: 1;
+}
+
+/* Bottom sheet for tab-bar sub-menus (phone tier). Deliberately NOT an
+   antd Drawer/Modal: those lock body scroll, the page scrollbar vanishes
+   and the layout width shifts. This sheet leaves body scroll untouched. */
+.nx-sheet-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 98;
+  min-width: 402px;
+  background: rgba(0, 0, 0, 0.35);
+}
+.nx-sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 101;
+  min-width: 402px;
+  background: var(--nx-surface);
+  border-top: 1px solid var(--nx-border);
+  border-radius: 16px 16px 0 0;
+  padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+  box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.18);
+}
+.nx-sheet-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--nx-text);
+  text-align: center;
+  margin-bottom: 12px;
 }
 
 /* Master-data maintenance editor: fields flow into responsive columns
