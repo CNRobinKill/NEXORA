@@ -582,7 +582,7 @@ function PurchaseRequisitionDetailPage({
           </Space>
         }
       >
-        <Descriptions column={3} size="small">
+        <Descriptions column={{ xs: 1, sm: 2, lg: 3 }} size="small">
           <Descriptions.Item label="申请日期">{pr.requestDate}</Descriptions.Item>
           <Descriptions.Item label="申请人">{pr.requesterName ?? '—'}</Descriptions.Item>
           <Descriptions.Item label="部门">{pr.department ?? '—'}</Descriptions.Item>

@@ -812,7 +812,7 @@ function PurchaseOrderCreatePage({
               ),
             },
             { title: '规格型号/等级', width: 140, render: (_, item) => item.specGrade || '—' },
-            { title: 'CAS号', width: 100, render: (_, item) => item.casNo || '—' },
+            { title: 'CAS号', width: 120, ellipsis: false, render: (_, item) => item.casNo || '—' },
             { title: '包装', width: 120, render: (_, item) => item.packaging || '—' },
             {
               title: '数量',
@@ -1004,7 +1004,7 @@ function PurchaseOrderDetailPage({
           </Space>
         }
       >
-        <Descriptions column={3} size="small">
+        <Descriptions column={{ xs: 1, sm: 2, lg: 3 }} size="small">
           <Descriptions.Item label="订单日期">{order.orderDate}</Descriptions.Item>
           <Descriptions.Item label="币种">{order.currency}</Descriptions.Item>
           <Descriptions.Item label="税率">{order.taxRate}%</Descriptions.Item>
@@ -1078,7 +1078,7 @@ function PurchaseOrderDetailPage({
               {
                 title: '来源请购单',
                 dataIndex: 'sourcePrNo',
-                width: 130,
+                width: 150,
                 render: (v: string | null) => v ?? '—',
               },
             ]}

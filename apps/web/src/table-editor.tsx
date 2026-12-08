@@ -42,6 +42,29 @@ export function DataTable<T extends object>({
     ) {
       merged.ellipsis = false;
     }
+    // Essential-value columns must never truncate (bug 2026-12-08: a
+    // 110px 交货期 column showed "2026-10-…" — a YYYY-MM-DD date needs
+    // ~86px of text + 32px cell padding). Dates, document numbers and
+    // numeric amounts get a guaranteed minimum width and ellipsis off,
+    // whatever the page declared; long-text columns keep ellipsis but
+    // expose the full value via the native title tooltip.
+    if (typeof col.title === 'string' && typeof merged.width === 'number') {
+      const essential: [RegExp, number][] = [
+        [/日期|交货期|到货|时间/, 132],
+        [/编号|单号|请购单/, 150],
+        [/数量|金额|单价/, 128],
+      ];
+      for (const [pattern, minWidth] of essential) {
+        if (pattern.test(col.title)) {
+          if (merged.width < minWidth) merged.width = minWidth;
+          merged.ellipsis = false;
+          break;
+        }
+      }
+    }
+    if (merged.ellipsis === true) {
+      merged.ellipsis = { showTitle: true };
+    }
     return merged;
   }) as ColumnsType<T>;
   const totalWidth = normalized.reduce(
