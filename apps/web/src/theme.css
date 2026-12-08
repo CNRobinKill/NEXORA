@@ -86,6 +86,26 @@ body,
   line-height: 1;
 }
 
+/* Card titles must wrap, never ellipsis-truncate (audit 2026-12-08:
+   at phone width the PO detail card title "采购订单 FG-…" was cut to
+   "采购…" by antd's default nowrap+ellipsis head title). */
+.ant-card-head .ant-card-head-title {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+/* Phone tier: card head stacks — title gets the full row, action buttons
+   wrap to the next row instead of squeezing the title into a sliver. */
+@media (max-width: 743px) {
+  .ant-card-head .ant-card-head-wrapper {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .ant-card-head .ant-card-head-title {
+    flex: 1 1 100%;
+  }
+}
+
 /* Bottom sheet for tab-bar sub-menus (phone tier). Deliberately NOT an
    antd Drawer/Modal: those lock body scroll, the page scrollbar vanishes
    and the layout width shifts. This sheet leaves body scroll untouched. */
