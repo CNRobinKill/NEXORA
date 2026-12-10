@@ -14,10 +14,13 @@ import {
   PERMISSIONS,
   type ApprovePurchaseRequisitionRequest,
   type AvailablePrLine,
+  type BillingProfile,
   type CreateArchiveResult,
+  type CreateBillingProfileRequest,
   type CreateDeliveryWarehouseRequest,
   type CreateDictionaryOptionRequest,
   type CreateDictionaryOptionResult,
+  type CreateEnterpriseEntityRequest,
   type CreateManufacturerRequest,
   type CreatePurchaseOrderRequest,
   type CreatePurchaseRequisitionRequest,
@@ -25,6 +28,7 @@ import {
   type DeliveryWarehouse,
   type DictionaryOption,
   type DictionaryOptionCheckResult,
+  type EnterpriseEntity,
   type Manufacturer,
   type OptionType,
   type Paginated,
@@ -34,8 +38,10 @@ import {
   type PurchaseRequisition,
   type PurchaseRequisitionListItem,
   type Supplier,
+  type UpdateBillingProfileRequest,
   type UpdateDeliveryWarehouseRequest,
   type UpdateDictionaryOptionRequest,
+  type UpdateEnterpriseEntityRequest,
   type UpdateManufacturerRequest,
   type UpdateOptionTypeRequest,
   type UpdateSupplierRequest,
@@ -275,6 +281,66 @@ export class DeliveryWarehousesController {
     @Body() body: UpdateDeliveryWarehouseRequest,
   ): Promise<DeliveryWarehouse> {
     return this.masterDataService.updateDeliveryWarehouse(id, body, req.user.id);
+  }
+}
+
+@Controller('enterprise-entities')
+export class EnterpriseEntitiesController {
+  constructor(private readonly masterDataService: PurchaseMasterDataService) {}
+
+  @Get()
+  @RequirePermissions(PERMISSIONS.ENTERPRISE_READ)
+  async list(@Query() query: PaginationQuery): Promise<Paginated<EnterpriseEntity>> {
+    return this.masterDataService.listEnterpriseEntities(query);
+  }
+
+  @Post()
+  @RequirePermissions(PERMISSIONS.ENTERPRISE_CREATE)
+  async create(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: CreateEnterpriseEntityRequest,
+  ): Promise<CreateArchiveResult<EnterpriseEntity>> {
+    return this.masterDataService.createEnterpriseEntity(body, req.user.id);
+  }
+
+  @Patch(':id')
+  @RequirePermissions(PERMISSIONS.ENTERPRISE_UPDATE)
+  async update(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: UpdateEnterpriseEntityRequest,
+  ): Promise<EnterpriseEntity> {
+    return this.masterDataService.updateEnterpriseEntity(id, body, req.user.id);
+  }
+}
+
+@Controller('billing-profiles')
+export class BillingProfilesController {
+  constructor(private readonly masterDataService: PurchaseMasterDataService) {}
+
+  @Get()
+  @RequirePermissions(PERMISSIONS.BILLING_READ)
+  async list(@Query() query: PaginationQuery): Promise<Paginated<BillingProfile>> {
+    return this.masterDataService.listBillingProfiles(query);
+  }
+
+  @Post()
+  @RequirePermissions(PERMISSIONS.BILLING_CREATE)
+  async create(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: CreateBillingProfileRequest,
+  ): Promise<CreateArchiveResult<BillingProfile>> {
+    return this.masterDataService.createBillingProfile(body, req.user.id);
+  }
+
+  @Patch(':id')
+  @RequirePermissions(PERMISSIONS.BILLING_UPDATE)
+  async update(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: UpdateBillingProfileRequest,
+  ): Promise<BillingProfile> {
+    return this.masterDataService.updateBillingProfile(id, body, req.user.id);
   }
 }
 

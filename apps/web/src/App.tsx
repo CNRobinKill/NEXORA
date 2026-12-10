@@ -50,10 +50,11 @@ import { ThemeToggle, useThemeMode } from './theme';
 import { PurchaseOrdersPage } from './purchase';
 import { PurchaseRequisitionsPage } from './requisitions';
 import {
+  BillingPage,
   DictionariesPage,
+  EnterprisesPage,
   ManufacturersPage,
   SuppliersPage,
-  WarehousesPage,
 } from './master-data';
 
 const { Header, Sider, Content } = Layout;
@@ -67,7 +68,8 @@ type PageKey =
   | 'purchase-requisitions'
   | 'suppliers'
   | 'manufacturers'
-  | 'warehouses'
+  | 'enterprises'
+  | 'billing'
   | 'dictionaries';
 
 function has(user: SessionUser | null, code: string): boolean {
@@ -123,7 +125,8 @@ export default function App() {
     ...(has(user, 'product:read') ? [{ key: 'products', label: '商品' }] : []),
     ...(has(user, 'supplier:read') ? [{ key: 'suppliers', label: '供应商维护' }] : []),
     ...(has(user, 'manufacturer:read') ? [{ key: 'manufacturers', label: '制造工厂维护' }] : []),
-    ...(has(user, 'warehouse:read') ? [{ key: 'warehouses', label: '收货仓库维护' }] : []),
+    ...(has(user, 'enterprise:read') ? [{ key: 'enterprises', label: '企业主体信息维护' }] : []),
+    ...(has(user, 'billing:read') ? [{ key: 'billing', label: '开票信息维护' }] : []),
     ...(has(user, 'dictionary:read') ? [{ key: 'dictionaries', label: '字典维护' }] : []),
   ];
 
@@ -275,7 +278,8 @@ export default function App() {
           {page === 'products' && <ProductsPage user={user} />}
           {page === 'suppliers' && <SuppliersPage user={user} />}
           {page === 'manufacturers' && <ManufacturersPage user={user} />}
-          {page === 'warehouses' && <WarehousesPage user={user} />}
+          {page === 'enterprises' && <EnterprisesPage user={user} />}
+          {page === 'billing' && <BillingPage user={user} />}
           {page === 'dictionaries' && <DictionariesPage user={user} />}
           {page === 'purchase-orders' && <PurchaseOrdersPage user={user} />}
           {page === 'purchase-requisitions' && <PurchaseRequisitionsPage user={user} />}

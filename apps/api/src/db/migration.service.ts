@@ -8,8 +8,9 @@ import {
   DELIVERY_WAREHOUSE_SEEDS,
   DICTIONARY_OPTION_SEEDS,
   DICTIONARY_TYPE_SEEDS,
+  ENTERPRISE_ENTITY_SEEDS,
+  ONE_TIME_ROLE_GRANTS,
   PERMISSION_SEEDS,
-  PURCHASE_ROLE_NEW_CODES_GRANT,
   ROLE_SEEDS,
   SUPPLIER_SEEDS,
 } from './seed';
@@ -169,24 +170,25 @@ export class MigrationService implements OnModuleInit {
    * assignments an admin later changes in the UI are never overwritten.
    */
   private async applyOneTimeRoleGrants(): Promise<void> {
-    const grant = PURCHASE_ROLE_NEW_CODES_GRANT;
-    const done = await this.db.queryOne('SELECT grant_key FROM seed_grants WHERE grant_key = $1', [
-      grant.key,
-    ]);
-    if (done) return;
-    await this.db.transaction(async (client) => {
-      for (const code of grant.codes) {
-        await client.query(
-          `INSERT INTO role_permissions (role_id, permission_id)
-           SELECT r.id, p.id FROM roles r, permissions p
-           WHERE r.code = $1 AND p.code = $2 AND r.deleted_at IS NULL
-           ON CONFLICT DO NOTHING`,
-          [grant.roleCode, code],
-        );
-      }
-      await client.query('INSERT INTO seed_grants (grant_key) VALUES ($1)', [grant.key]);
-    });
-    this.logger.log(`applied one-time role grant ${grant.key}`);
+    for (const grant of ONE_TIME_ROLE_GRANTS) {
+      const done = await this.db.queryOne('SELECT grant_key FROM seed_grants WHERE grant_key = $1', [
+        grant.key,
+      ]);
+      if (done) continue;
+      await this.db.transaction(async (client) => {
+        for (const code of grant.codes) {
+          await client.query(
+            `INSERT INTO role_permissions (role_id, permission_id)
+             SELECT r.id, p.id FROM roles r, permissions p
+             WHERE r.code = $1 AND p.code = $2 AND r.deleted_at IS NULL
+             ON CONFLICT DO NOTHING`,
+            [grant.roleCode, code],
+          );
+        }
+        await client.query('INSERT INTO seed_grants (grant_key) VALUES ($1)', [grant.key]);
+      });
+      this.logger.log(`applied one-time role grant ${grant.key}`);
+    }
   }
 
   /**
@@ -207,6 +209,15 @@ export class MigrationService implements OnModuleInit {
         `INSERT INTO delivery_warehouses (name, address, consignee_company, consignee_name, consignee_phone)
          VALUES ($1, $2, $3, $4, $5) ON CONFLICT (name) DO NOTHING`,
         [warehouse.name, warehouse.address, warehouse.consigneeCompany, warehouse.consigneeName, warehouse.consigneePhone],
+      );
+    }
+    // Default enterprise entity （广东复高， design 2026-12-10): the first
+    // seed becomes the default buyer letterhead for new purchase orders.
+    for (const [index, entity] of ENTERPRISE_ENTITY_SEEDS.entries()) {
+      await this.db.query(
+        `INSERT INTO enterprise_entities (name, address, contact_name, contact_phone, contact_email, is_default)
+         VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (name) DO NOTHING`,
+        [entity.name, entity.address, entity.contactName, entity.contactPhone, entity.contactEmail, index === 0],
       );
     }
   }

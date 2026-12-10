@@ -301,6 +301,29 @@ export class PurchaseOrdersService {
     const sellerCompanyName = parsed.sellerCompanyName ?? supplier?.name ?? null;
     const deliveryAddress = parsed.deliveryWarehouseAddress ?? warehouse?.address ?? null;
 
+    // Buyer letterhead (design 2026-12-10): the maintained default
+    // enterprise entity wins over the hardcoded BUYER_DEFAULT constant,
+    // which remains the fallback when no enabled default entity exists.
+    const defaultEntity = await this.db.queryOne<{
+      name: string;
+      address: string | null;
+      contact_name: string | null;
+      contact_phone: string | null;
+      contact_email: string | null;
+    }>(
+      `SELECT name, address, contact_name, contact_phone, contact_email
+       FROM enterprise_entities
+       WHERE is_default AND status = 'enabled' AND deleted_at IS NULL
+       ORDER BY created_at LIMIT 1`,
+    );
+    const buyerFallback = {
+      companyName: defaultEntity?.name ?? BUYER_DEFAULT.buyerCompanyName,
+      address: defaultEntity?.address ?? BUYER_DEFAULT.buyerAddress,
+      contactName: defaultEntity?.contact_name ?? BUYER_DEFAULT.buyerContactName,
+      contactPhone: defaultEntity?.contact_phone ?? BUYER_DEFAULT.buyerContactPhone,
+      contactEmail: defaultEntity?.contact_email ?? BUYER_DEFAULT.buyerContactEmail,
+    };
+
     // Line amounts are recomputed server-side from quantity × price.
     const items = parsed.items.map((item) => ({
       ...item,
@@ -427,11 +450,11 @@ export class PurchaseOrdersService {
           parsed.sellerContactName ?? supplier?.contact_name ?? null,
           parsed.sellerContactPhone ?? supplier?.contact_phone ?? null,
           parsed.sellerContactEmail ?? supplier?.contact_email ?? null,
-          parsed.buyerCompanyName ?? BUYER_DEFAULT.buyerCompanyName,
-          parsed.buyerAddress ?? BUYER_DEFAULT.buyerAddress,
-          parsed.buyerContactName ?? BUYER_DEFAULT.buyerContactName,
-          parsed.buyerContactPhone ?? BUYER_DEFAULT.buyerContactPhone,
-          parsed.buyerContactEmail ?? BUYER_DEFAULT.buyerContactEmail,
+          parsed.buyerCompanyName ?? buyerFallback.companyName,
+          parsed.buyerAddress ?? buyerFallback.address,
+          parsed.buyerContactName ?? buyerFallback.contactName,
+          parsed.buyerContactPhone ?? buyerFallback.contactPhone,
+          parsed.buyerContactEmail ?? buyerFallback.contactEmail,
           parsed.deliveryWarehouseId ?? null,
           warehouse?.name ?? null,
           deliveryAddress,

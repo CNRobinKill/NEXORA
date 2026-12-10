@@ -1,25 +1,35 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import {
+  createBillingProfileRequestSchema,
   createDeliveryWarehouseRequestSchema,
+  createEnterpriseEntityRequestSchema,
   createManufacturerRequestSchema,
   createSupplierRequestSchema,
   normalizeOptionName,
   paginated,
   paginationQuerySchema,
   PERMISSIONS,
+  updateBillingProfileRequestSchema,
   updateDeliveryWarehouseRequestSchema,
+  updateEnterpriseEntityRequestSchema,
   updateManufacturerRequestSchema,
   updateSupplierRequestSchema,
+  type BillingProfile,
   type CreateArchiveResult,
+  type CreateBillingProfileRequest,
   type CreateDeliveryWarehouseRequest,
+  type CreateEnterpriseEntityRequest,
   type CreateManufacturerRequest,
   type CreateSupplierRequest,
   type DeliveryWarehouse,
+  type EnterpriseEntity,
   type Manufacturer,
   type Paginated,
   type PaginationQuery,
   type Supplier,
+  type UpdateBillingProfileRequest,
   type UpdateDeliveryWarehouseRequest,
+  type UpdateEnterpriseEntityRequest,
   type UpdateManufacturerRequest,
   type UpdateSupplierRequest,
 } from '@nexora/shared';
@@ -66,12 +76,51 @@ interface ManufacturerRow {
   [key: string]: unknown;
 }
 
+interface EnterpriseEntityRow {
+  id: string;
+  name: string;
+  address: string | null;
+  contact_name: string | null;
+  contact_phone: string | null;
+  contact_email: string | null;
+  tax_no: string | null;
+  is_default: boolean;
+  status: 'enabled' | 'disabled';
+  incomplete: boolean;
+  created_from: string;
+  [key: string]: unknown;
+}
+
+interface BillingProfileRow {
+  id: string;
+  owner_kind: 'enterprise' | 'supplier';
+  owner_id: string;
+  owner_name: string;
+  title: string;
+  tax_no: string | null;
+  address: string | null;
+  phone: string | null;
+  bank_name: string | null;
+  bank_account: string | null;
+  invoice_type: 'special' | 'general';
+  recipient_email: string | null;
+  remarks: string | null;
+  status: 'enabled' | 'disabled';
+  incomplete: boolean;
+  created_from: string;
+  [key: string]: unknown;
+}
+
 const SUPPLIER_COLUMNS = `id, name, address, contact_name, contact_phone, contact_email,
   manufacturer_name, status, incomplete, created_from`;
 const WAREHOUSE_COLUMNS = `id, name, address, consignee_company, consignee_name,
   consignee_phone, status, incomplete, created_from`;
 const MANUFACTURER_COLUMNS = `id, name, address, contact_name, contact_phone, contact_email,
   status, incomplete, created_from`;
+const ENTERPRISE_COLUMNS = `id, name, address, contact_name, contact_phone, contact_email,
+  tax_no, is_default, status, incomplete, created_from`;
+const BILLING_COLUMNS = `id, owner_kind, owner_id, owner_name, title, tax_no, address, phone,
+  bank_name, bank_account, invoice_type, recipient_email, remarks, status, incomplete, created_from`;
 
 function toSupplier(row: SupplierRow): Supplier {
   return {
@@ -96,6 +145,43 @@ function toWarehouse(row: WarehouseRow): DeliveryWarehouse {
     consigneeCompany: row.consignee_company,
     consigneeName: row.consignee_name,
     consigneePhone: row.consignee_phone,
+    status: row.status,
+    incomplete: row.incomplete,
+    createdFrom: row.created_from,
+  };
+}
+
+function toEnterpriseEntity(row: EnterpriseEntityRow): EnterpriseEntity {
+  return {
+    id: row.id,
+    name: row.name,
+    address: row.address,
+    contactName: row.contact_name,
+    contactPhone: row.contact_phone,
+    contactEmail: row.contact_email,
+    taxNo: row.tax_no,
+    isDefault: row.is_default,
+    status: row.status,
+    incomplete: row.incomplete,
+    createdFrom: row.created_from,
+  };
+}
+
+function toBillingProfile(row: BillingProfileRow): BillingProfile {
+  return {
+    id: row.id,
+    ownerKind: row.owner_kind,
+    ownerId: row.owner_id,
+    ownerName: row.owner_name,
+    title: row.title,
+    taxNo: row.tax_no,
+    address: row.address,
+    phone: row.phone,
+    bankName: row.bank_name,
+    bankAccount: row.bank_account,
+    invoiceType: row.invoice_type,
+    recipientEmail: row.recipient_email,
+    remarks: row.remarks,
     status: row.status,
     incomplete: row.incomplete,
     createdFrom: row.created_from,
@@ -134,7 +220,7 @@ export class PurchaseMasterDataService {
   ) {}
 
   private async findByNormalizedName<T extends { name: string }>(
-    table: 'suppliers' | 'manufacturers' | 'delivery_warehouses',
+    table: 'suppliers' | 'manufacturers' | 'delivery_warehouses' | 'enterprise_entities',
     columns: string,
     name: string,
   ): Promise<T | null> {
@@ -529,6 +615,323 @@ export class PurchaseMasterDataService {
       entity: 'delivery_warehouse',
       entityId: record.id,
       before: toWarehouse(before),
+      after: record,
+    });
+    return record;
+  }
+
+  // ------------------------------------------------------ enterprise entities
+  async listEnterpriseEntities(query: PaginationQuery): Promise<Paginated<EnterpriseEntity>> {
+    const parsed = paginationQuerySchema.parse(query);
+    const where: string[] = ['deleted_at IS NULL'];
+    const params: unknown[] = [];
+    if (parsed.keyword) {
+      params.push(`%${parsed.keyword}%`);
+      where.push(`name ILIKE $${params.length}`);
+    }
+    if (parsed.status) {
+      params.push(parsed.status);
+      where.push(`status = $${params.length}`);
+    }
+    const whereSql = where.join(' AND ');
+    const totalRow = await this.db.queryOne<{ count: string }>(
+      `SELECT COUNT(*)::text AS count FROM enterprise_entities WHERE ${whereSql}`,
+      params,
+    );
+    const offset = (parsed.page - 1) * parsed.pageSize;
+    const rows = await this.db.query<EnterpriseEntityRow>(
+      `SELECT ${ENTERPRISE_COLUMNS} FROM enterprise_entities WHERE ${whereSql}
+       ORDER BY is_default DESC, created_at LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+      [...params, parsed.pageSize, offset],
+    );
+    return paginated(rows.map(toEnterpriseEntity), Number(totalRow?.count ?? 0), parsed.page, parsed.pageSize);
+  }
+
+  /** Clear the default flag on every other live entity (single-default rule). */
+  private async clearOtherDefaults(exceptId: string | null): Promise<void> {
+    await this.db.query(
+      `UPDATE enterprise_entities SET is_default = false, updated_at = now()
+       WHERE is_default AND deleted_at IS NULL AND ($1::uuid IS NULL OR id <> $1::uuid)`,
+      [exceptId],
+    );
+  }
+
+  async createEnterpriseEntity(
+    input: CreateEnterpriseEntityRequest,
+    actorId: string,
+  ): Promise<CreateArchiveResult<EnterpriseEntity>> {
+    const parsed = createEnterpriseEntityRequestSchema.parse(input);
+    const existing = await this.findByNormalizedName<EnterpriseEntityRow>(
+      'enterprise_entities',
+      ENTERPRISE_COLUMNS,
+      parsed.name,
+    );
+    if (existing) {
+      if (existing.status === 'disabled') {
+        throw new BadRequestException(`企业主体「${existing.name}」已存在但已停用，请在维护界面启用或换个名称`);
+      }
+      return { record: toEnterpriseEntity(existing), alreadyExists: true };
+    }
+    if (parsed.isDefault) await this.clearOtherDefaults(null);
+    const row = await this.db.queryOne<EnterpriseEntityRow>(
+      `INSERT INTO enterprise_entities (name, address, contact_name, contact_phone, contact_email,
+         tax_no, is_default, incomplete, created_from, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING ${ENTERPRISE_COLUMNS}`,
+      [
+        parsed.name,
+        parsed.address ?? null,
+        parsed.contactName ?? null,
+        parsed.contactPhone ?? null,
+        parsed.contactEmail ?? null,
+        parsed.taxNo ?? null,
+        parsed.isDefault,
+        parsed.quickCreate,
+        parsed.createdFrom,
+        actorId,
+      ],
+    );
+    if (!row) throw new BadRequestException('enterprise entity creation failed');
+    const record = toEnterpriseEntity(row);
+    await this.audit.record({
+      actorId,
+      actorType: 'user',
+      action: PERMISSIONS.ENTERPRISE_CREATE,
+      entity: 'enterprise_entity',
+      entityId: record.id,
+      before: null,
+      after: { ...record, via: parsed.createdFrom },
+    });
+    return { record, alreadyExists: false };
+  }
+
+  async updateEnterpriseEntity(
+    id: string,
+    input: UpdateEnterpriseEntityRequest,
+    actorId: string,
+  ): Promise<EnterpriseEntity> {
+    const parsed = updateEnterpriseEntityRequestSchema.parse(input);
+    const before = await this.db.queryOne<EnterpriseEntityRow>(
+      `SELECT ${ENTERPRISE_COLUMNS} FROM enterprise_entities WHERE id = $1 AND deleted_at IS NULL`,
+      [id],
+    );
+    if (!before) throw new NotFoundException(`enterprise entity not found: ${id}`);
+    if (parsed.name && normalizeOptionName(parsed.name) !== normalizeOptionName(before.name)) {
+      const clash = await this.findByNormalizedName<EnterpriseEntityRow>(
+        'enterprise_entities',
+        ENTERPRISE_COLUMNS,
+        parsed.name,
+      );
+      if (clash && clash.id !== id) throw new BadRequestException(`企业主体「${parsed.name}」已存在`);
+    }
+    if (parsed.isDefault) await this.clearOtherDefaults(id);
+    const row = await this.db.queryOne<EnterpriseEntityRow>(
+      `UPDATE enterprise_entities SET
+         name = COALESCE($2, name),
+         address = CASE WHEN $3 THEN $4 ELSE address END,
+         contact_name = CASE WHEN $5 THEN $6 ELSE contact_name END,
+         contact_phone = CASE WHEN $7 THEN $8 ELSE contact_phone END,
+         contact_email = CASE WHEN $9 THEN $10 ELSE contact_email END,
+         tax_no = CASE WHEN $11 THEN $12 ELSE tax_no END,
+         is_default = COALESCE($13, is_default),
+         status = COALESCE($14, status),
+         incomplete = COALESCE($15, incomplete),
+         updated_at = now()
+       WHERE id = $1 RETURNING ${ENTERPRISE_COLUMNS}`,
+      [
+        id,
+        parsed.name ?? null,
+        parsed.address !== undefined, parsed.address ?? null,
+        parsed.contactName !== undefined, parsed.contactName ?? null,
+        parsed.contactPhone !== undefined, parsed.contactPhone ?? null,
+        parsed.contactEmail !== undefined, parsed.contactEmail ?? null,
+        parsed.taxNo !== undefined, parsed.taxNo ?? null,
+        parsed.isDefault ?? null,
+        parsed.status ?? null,
+        parsed.incomplete ?? null,
+      ],
+    );
+    if (!row) throw new NotFoundException(`enterprise entity not found: ${id}`);
+    const record = toEnterpriseEntity(row);
+    await this.audit.record({
+      actorId,
+      actorType: 'user',
+      action:
+        parsed.status === 'disabled' ? PERMISSIONS.ENTERPRISE_DISABLE : PERMISSIONS.ENTERPRISE_UPDATE,
+      entity: 'enterprise_entity',
+      entityId: record.id,
+      before: toEnterpriseEntity(before),
+      after: record,
+    });
+    return record;
+  }
+
+  // --------------------------------------------------------- billing profiles
+  /** Resolve the display name snapshot for a billing profile's owner. */
+  private async resolveBillingOwnerName(
+    ownerKind: 'enterprise' | 'supplier',
+    ownerId: string,
+  ): Promise<string> {
+    const table = ownerKind === 'enterprise' ? 'enterprise_entities' : 'suppliers';
+    const row = await this.db.queryOne<{ name: string }>(
+      `SELECT name FROM ${table} WHERE id = $1 AND deleted_at IS NULL`,
+      [ownerId],
+    );
+    if (!row) {
+      throw new BadRequestException(
+        ownerKind === 'enterprise' ? `企业主体不存在：${ownerId}` : `供应商不存在：${ownerId}`,
+      );
+    }
+    return row.name;
+  }
+
+  async listBillingProfiles(query: PaginationQuery): Promise<Paginated<BillingProfile>> {
+    const parsed = paginationQuerySchema.parse(query);
+    const where: string[] = ['deleted_at IS NULL'];
+    const params: unknown[] = [];
+    if (parsed.keyword) {
+      params.push(`%${parsed.keyword}%`);
+      where.push(`(title ILIKE $${params.length} OR owner_name ILIKE $${params.length})`);
+    }
+    if (parsed.status) {
+      params.push(parsed.status);
+      where.push(`status = $${params.length}`);
+    }
+    const whereSql = where.join(' AND ');
+    const totalRow = await this.db.queryOne<{ count: string }>(
+      `SELECT COUNT(*)::text AS count FROM billing_profiles WHERE ${whereSql}`,
+      params,
+    );
+    const offset = (parsed.page - 1) * parsed.pageSize;
+    const rows = await this.db.query<BillingProfileRow>(
+      `SELECT ${BILLING_COLUMNS} FROM billing_profiles WHERE ${whereSql}
+       ORDER BY created_at LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+      [...params, parsed.pageSize, offset],
+    );
+    return paginated(rows.map(toBillingProfile), Number(totalRow?.count ?? 0), parsed.page, parsed.pageSize);
+  }
+
+  async createBillingProfile(
+    input: CreateBillingProfileRequest,
+    actorId: string,
+  ): Promise<CreateArchiveResult<BillingProfile>> {
+    const parsed = createBillingProfileRequestSchema.parse(input);
+    const ownerName = await this.resolveBillingOwnerName(parsed.ownerKind, parsed.ownerId);
+    // One owner may hold several profiles (different invoice types), but an
+    // exact owner + title + invoice-type duplicate is returned, not copied.
+    const duplicates = await this.db.query<BillingProfileRow>(
+      `SELECT ${BILLING_COLUMNS} FROM billing_profiles
+       WHERE owner_kind = $1 AND owner_id = $2 AND invoice_type = $3 AND deleted_at IS NULL`,
+      [parsed.ownerKind, parsed.ownerId, parsed.invoiceType],
+    );
+    const existing = duplicates.find(
+      (row) => normalizeOptionName(row.title) === normalizeOptionName(parsed.title),
+    );
+    if (existing) {
+      if (existing.status === 'disabled') {
+        throw new BadRequestException(`开票信息「${existing.title}」已存在但已停用，请在维护界面启用或换个抬头`);
+      }
+      return { record: toBillingProfile(existing), alreadyExists: true };
+    }
+    const row = await this.db.queryOne<BillingProfileRow>(
+      `INSERT INTO billing_profiles (owner_kind, owner_id, owner_name, title, tax_no, address,
+         phone, bank_name, bank_account, invoice_type, recipient_email, remarks,
+         incomplete, created_from, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING ${BILLING_COLUMNS}`,
+      [
+        parsed.ownerKind,
+        parsed.ownerId,
+        ownerName,
+        parsed.title,
+        parsed.taxNo ?? null,
+        parsed.address ?? null,
+        parsed.phone ?? null,
+        parsed.bankName ?? null,
+        parsed.bankAccount ?? null,
+        parsed.invoiceType,
+        parsed.recipientEmail ?? null,
+        parsed.remarks ?? null,
+        parsed.quickCreate,
+        parsed.createdFrom,
+        actorId,
+      ],
+    );
+    if (!row) throw new BadRequestException('billing profile creation failed');
+    const record = toBillingProfile(row);
+    await this.audit.record({
+      actorId,
+      actorType: 'user',
+      action: PERMISSIONS.BILLING_CREATE,
+      entity: 'billing_profile',
+      entityId: record.id,
+      before: null,
+      after: { ...record, via: parsed.createdFrom },
+    });
+    return { record, alreadyExists: false };
+  }
+
+  async updateBillingProfile(
+    id: string,
+    input: UpdateBillingProfileRequest,
+    actorId: string,
+  ): Promise<BillingProfile> {
+    const parsed = updateBillingProfileRequestSchema.parse(input);
+    const before = await this.db.queryOne<BillingProfileRow>(
+      `SELECT ${BILLING_COLUMNS} FROM billing_profiles WHERE id = $1 AND deleted_at IS NULL`,
+      [id],
+    );
+    if (!before) throw new NotFoundException(`billing profile not found: ${id}`);
+    const ownerKind = parsed.ownerKind ?? before.owner_kind;
+    const ownerId = parsed.ownerId ?? before.owner_id;
+    const ownerName =
+      parsed.ownerKind !== undefined || parsed.ownerId !== undefined
+        ? await this.resolveBillingOwnerName(ownerKind, ownerId)
+        : before.owner_name;
+    const row = await this.db.queryOne<BillingProfileRow>(
+      `UPDATE billing_profiles SET
+         owner_kind = $2,
+         owner_id = $3,
+         owner_name = $4,
+         title = COALESCE($5, title),
+         tax_no = CASE WHEN $6 THEN $7 ELSE tax_no END,
+         address = CASE WHEN $8 THEN $9 ELSE address END,
+         phone = CASE WHEN $10 THEN $11 ELSE phone END,
+         bank_name = CASE WHEN $12 THEN $13 ELSE bank_name END,
+         bank_account = CASE WHEN $14 THEN $15 ELSE bank_account END,
+         invoice_type = COALESCE($16, invoice_type),
+         recipient_email = CASE WHEN $17 THEN $18 ELSE recipient_email END,
+         remarks = CASE WHEN $19 THEN $20 ELSE remarks END,
+         status = COALESCE($21, status),
+         incomplete = COALESCE($22, incomplete),
+         updated_at = now()
+       WHERE id = $1 RETURNING ${BILLING_COLUMNS}`,
+      [
+        id,
+        ownerKind,
+        ownerId,
+        ownerName,
+        parsed.title ?? null,
+        parsed.taxNo !== undefined, parsed.taxNo ?? null,
+        parsed.address !== undefined, parsed.address ?? null,
+        parsed.phone !== undefined, parsed.phone ?? null,
+        parsed.bankName !== undefined, parsed.bankName ?? null,
+        parsed.bankAccount !== undefined, parsed.bankAccount ?? null,
+        parsed.invoiceType ?? null,
+        parsed.recipientEmail !== undefined, parsed.recipientEmail ?? null,
+        parsed.remarks !== undefined, parsed.remarks ?? null,
+        parsed.status ?? null,
+        parsed.incomplete ?? null,
+      ],
+    );
+    if (!row) throw new NotFoundException(`billing profile not found: ${id}`);
+    const record = toBillingProfile(row);
+    await this.audit.record({
+      actorId,
+      actorType: 'user',
+      action:
+        parsed.status === 'disabled' ? PERMISSIONS.BILLING_DISABLE : PERMISSIONS.BILLING_UPDATE,
+      entity: 'billing_profile',
+      entityId: record.id,
+      before: toBillingProfile(before),
       after: record,
     });
     return record;

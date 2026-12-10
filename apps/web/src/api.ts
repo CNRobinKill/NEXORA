@@ -2,10 +2,13 @@ import type {
   ApiResponse,
   ApprovePurchaseRequisitionRequest,
   AvailablePrLine,
+  BillingProfile,
   CreateArchiveResult,
+  CreateBillingProfileRequest,
   CreateDeliveryWarehouseRequest,
   CreateDictionaryOptionRequest,
   CreateDictionaryOptionResult,
+  CreateEnterpriseEntityRequest,
   CreateManufacturerRequest,
   CreatePurchaseOrderRequest,
   CreatePurchaseRequisitionRequest,
@@ -13,6 +16,7 @@ import type {
   DeliveryWarehouse,
   DictionaryOption,
   DictionaryOptionCheckResult,
+  EnterpriseEntity,
   LoginResponse,
   Manufacturer,
   OptionType,
@@ -25,8 +29,10 @@ import type {
   PurchaseRequisitionListItem,
   RoleView,
   Supplier,
+  UpdateBillingProfileRequest,
   UpdateDeliveryWarehouseRequest,
   UpdateDictionaryOptionRequest,
+  UpdateEnterpriseEntityRequest,
   UpdateManufacturerRequest,
   UpdateSupplierRequest,
   UserView,
@@ -351,6 +357,61 @@ export async function updateDeliveryWarehouse(
   input: UpdateDeliveryWarehouseRequest,
 ): Promise<DeliveryWarehouse> {
   return apiFetch<DeliveryWarehouse>(`/api/v1/delivery-warehouses/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+}
+
+// ------------------------------------------- enterprise entities + billing
+/** Maintenance view: every enterprise entity, including disabled ones. */
+export async function fetchAllEnterpriseEntities(): Promise<Paginated<EnterpriseEntity>> {
+  return apiFetch<Paginated<EnterpriseEntity>>('/api/v1/enterprise-entities?page=1&pageSize=100');
+}
+
+export async function fetchEnterpriseEntities(): Promise<Paginated<EnterpriseEntity>> {
+  return apiFetch<Paginated<EnterpriseEntity>>(
+    '/api/v1/enterprise-entities?page=1&pageSize=100&status=enabled',
+  );
+}
+
+export async function createEnterpriseEntity(
+  input: CreateEnterpriseEntityRequest,
+): Promise<CreateArchiveResult<EnterpriseEntity>> {
+  return apiFetch<CreateArchiveResult<EnterpriseEntity>>('/api/v1/enterprise-entities', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function updateEnterpriseEntity(
+  id: string,
+  input: UpdateEnterpriseEntityRequest,
+): Promise<EnterpriseEntity> {
+  return apiFetch<EnterpriseEntity>(`/api/v1/enterprise-entities/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+}
+
+/** Maintenance view: every billing profile, including disabled ones. */
+export async function fetchBillingProfiles(): Promise<Paginated<BillingProfile>> {
+  return apiFetch<Paginated<BillingProfile>>('/api/v1/billing-profiles?page=1&pageSize=100');
+}
+
+export async function createBillingProfile(
+  input: CreateBillingProfileRequest,
+): Promise<CreateArchiveResult<BillingProfile>> {
+  return apiFetch<CreateArchiveResult<BillingProfile>>('/api/v1/billing-profiles', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function updateBillingProfile(
+  id: string,
+  input: UpdateBillingProfileRequest,
+): Promise<BillingProfile> {
+  return apiFetch<BillingProfile>(`/api/v1/billing-profiles/${id}`, {
     method: 'PATCH',
     body: JSON.stringify(input),
   });

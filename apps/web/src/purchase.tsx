@@ -17,10 +17,11 @@ import {
   Typography,
   message,
 } from 'antd';
+import { DownOutlined, UpOutlined } from '@ant-design/icons';
+import type { CSSProperties, ReactNode } from 'react';
 import {
   amountInWords,
   buildPoRemarks,
-  BUYER_DEFAULT,
   GENERAL_TERMS,
   multiplyQuantityPrice,
   QUALITY_DOCS_OPTIONS,
@@ -55,6 +56,43 @@ export const buildRemarks = buildPoRemarks;
 
 export function hasPerm(user: SessionUser | null, code: string): boolean {
   return !!user && user.permissions.includes(code);
+}
+
+/**
+ * CollapsibleCard (design 2026-12-10): a Card whose body can be folded away
+ * from an arrow button in the header. Used for the seller/buyer blocks on
+ * the PO create page so the long form can be compacted once filled in.
+ * Expanded by default; folding only hides rendering — form state lives in
+ * the parent and is never unmounted from its state (inputs unmount, values
+ * stay in React state).
+ */
+function CollapsibleCard({
+  title,
+  style,
+  children,
+}: {
+  title: string;
+  style?: CSSProperties;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(true);
+  return (
+    <Card
+      title={title}
+      style={style}
+      extra={
+        <Button
+          type="text"
+          size="small"
+          aria-label={open ? `收起${title}` : `展开${title}`}
+          icon={open ? <UpOutlined /> : <DownOutlined />}
+          onClick={() => setOpen((v) => !v)}
+        />
+      }
+    >
+      {open && children}
+    </Card>
+  );
 }
 
 const STATUS_LABELS: Record<string, { label: string; color: string }> = {
@@ -586,7 +624,7 @@ function PurchaseOrderCreatePage({
 
       <Row gutter={16}>
         <Col xs={24} lg={12}>
-          <Card title="卖方信息（供应商）">
+          <CollapsibleCard title="卖方信息（供应商）">
             <Form layout="vertical">
               <Form.Item label="选择供应商（找不到可输入新名称快速建档）" required>
                 <ArchiveSelect
@@ -620,17 +658,10 @@ function PurchaseOrderCreatePage({
                 </Col>
               </Row>
             </Form>
-          </Card>
+          </CollapsibleCard>
         </Col>
         <Col xs={24} lg={12}>
-          <Card title="买方信息（默认主体，只读）" style={{ height: '100%' }}>
-            <Descriptions column={1} size="small">
-              <Descriptions.Item label="公司名称">{BUYER_DEFAULT.buyerCompanyName}</Descriptions.Item>
-              <Descriptions.Item label="地址">{BUYER_DEFAULT.buyerAddress}</Descriptions.Item>
-              <Descriptions.Item label="联系人">{BUYER_DEFAULT.buyerContactName}</Descriptions.Item>
-              <Descriptions.Item label="电话">{BUYER_DEFAULT.buyerContactPhone}</Descriptions.Item>
-            </Descriptions>
-            <Divider />
+          <CollapsibleCard title="买方信息（企业抬头）" style={{ height: '100%' }}>
             <Form layout="vertical">
               <Form.Item label="收货仓库（常用仓库）" required>
                 <ArchiveSelect
@@ -661,7 +692,7 @@ function PurchaseOrderCreatePage({
                 </Col>
               </Row>
             </Form>
-          </Card>
+          </CollapsibleCard>
         </Col>
       </Row>
 

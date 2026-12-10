@@ -6,6 +6,7 @@ import {
   Input,
   InputNumber,
   Modal,
+  Select,
   Space,
   Switch,
   Tabs,
@@ -15,24 +16,32 @@ import {
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import type {
+  BillingProfile,
   DeliveryWarehouse,
   DictionaryOption,
+  EnterpriseEntity,
   Manufacturer,
   OptionType,
   Supplier,
 } from '@nexora/shared';
 import {
+  createBillingProfile,
   createDeliveryWarehouse,
   createDictionaryOption,
+  createEnterpriseEntity,
   createManufacturer,
   createSupplier,
   fetchAllDeliveryWarehouses,
+  fetchAllEnterpriseEntities,
   fetchAllSuppliers,
+  fetchBillingProfiles,
   fetchDictionaryOptions,
   fetchManufacturers,
   fetchOptionTypes,
+  updateBillingProfile,
   updateDeliveryWarehouse,
   updateDictionaryOption,
+  updateEnterpriseEntity,
   updateManufacturer,
   updateOptionType,
   updateSupplier,
@@ -493,6 +502,9 @@ export function ManufacturersPage({ user }: { user: SessionUser }) {
 }
 
 // ----------------------------------------------------------------- warehouses
+// NOTE (2026-12-10): no longer mounted in the 基础资料 menu — Robin replaced
+// the menu entry with 企业主体信息维护. The page and the /delivery-warehouses
+// API stay: the PO create form's warehouse ArchiveSelect depends on them.
 interface WarehouseValues {
   name: string;
   address?: string;
@@ -562,6 +574,281 @@ export function WarehousesPage({ user }: { user: SessionUser }) {
           width: 180,
           ellipsis: false,
           render: (_: unknown, r: DeliveryWarehouse) => (
+            <RecordFlags incomplete={r.incomplete} createdFrom={r.createdFrom} />
+          ),
+        },
+        { title: '状态', dataIndex: 'status', width: 80, render: (v: string) => <StatusTag status={v} /> },
+      ]}
+    />
+  );
+}
+
+// ------------------------------------------------------------ enterprise entities
+interface EnterpriseValues {
+  name: string;
+  address?: string;
+  contactName?: string;
+  contactPhone?: string;
+  contactEmail?: string;
+  taxNo?: string;
+  isDefault?: boolean;
+}
+
+export function EnterprisesPage({ user }: { user: SessionUser }) {
+  const fetchRows = useCallback(async () => (await fetchAllEnterpriseEntities()).list, []);
+  return (
+    <MaintenancePage<EnterpriseEntity, EnterpriseValues>
+      cardTitle="企业主体信息维护"
+      entityLabel="企业主体"
+      typeCode="enterprise"
+      user={user}
+      canCreate={hasPerm(user, 'enterprise:create')}
+      canUpdate={hasPerm(user, 'enterprise:update')}
+      fetchRows={fetchRows}
+      emptyValues={{ name: '', address: '', contactName: '', contactPhone: '', contactEmail: '', taxNo: '', isDefault: false }}
+      toValues={(r) => ({
+        name: r.name,
+        address: r.address ?? '',
+        contactName: r.contactName ?? '',
+        contactPhone: r.contactPhone ?? '',
+        contactEmail: r.contactEmail ?? '',
+        taxNo: r.taxNo ?? '',
+        isDefault: r.isDefault,
+      })}
+      renderFields={() => (
+        <>
+          <Form.Item label="名称" name="name" rules={[{ required: true }]}>
+            <Input />
+          </Form.Item>
+          <Form.Item label="地址" name="address">
+            <Input />
+          </Form.Item>
+          <Form.Item label="联系人" name="contactName">
+            <Input />
+          </Form.Item>
+          <Form.Item label="电话" name="contactPhone">
+            <Input />
+          </Form.Item>
+          <Form.Item label="邮箱" name="contactEmail">
+            <Input />
+          </Form.Item>
+          <Form.Item label="统一社会信用代码" name="taxNo">
+            <Input />
+          </Form.Item>
+          <Form.Item label="默认主体（采购订单买方抬头）" name="isDefault" valuePropName="checked">
+            <Switch />
+          </Form.Item>
+        </>
+      )}
+      onCreate={async (values) => {
+        const result = await createEnterpriseEntity({
+          ...values,
+          isDefault: values.isDefault ?? false,
+          quickCreate: false,
+          createdFrom: 'maintenance',
+        });
+        return result.alreadyExists ? `企业主体「${result.record.name}」已存在` : '企业主体已创建';
+      }}
+      onUpdate={async (id, values) => {
+        await updateEnterpriseEntity(id, { ...values, incomplete: false });
+      }}
+      onToggleStatus={async (row) => {
+        await updateEnterpriseEntity(row.id, { status: row.status === 'enabled' ? 'disabled' : 'enabled' });
+      }}
+      summarize={(r) => r.name}
+      summarizeValues={(v) => `名称：${v.name}`}
+      columns={[
+        { title: '名称', dataIndex: 'name', width: 220 },
+        { title: '地址', dataIndex: 'address', width: 260, render: (v: string | null) => v ?? '—' },
+        { title: '联系人', dataIndex: 'contactName', width: 110, render: (v: string | null) => v ?? '—' },
+        { title: '电话', dataIndex: 'contactPhone', width: 140, render: (v: string | null) => v ?? '—' },
+        { title: '税号', dataIndex: 'taxNo', width: 180, render: (v: string | null) => v ?? '—' },
+        {
+          title: '默认主体',
+          dataIndex: 'isDefault',
+          width: 100,
+          render: (v: boolean) => (v ? <Tag color="blue">默认主体</Tag> : '—'),
+        },
+        {
+          title: '标记',
+          width: 180,
+          ellipsis: false,
+          render: (_: unknown, r: EnterpriseEntity) => (
+            <RecordFlags incomplete={r.incomplete} createdFrom={r.createdFrom} />
+          ),
+        },
+        { title: '状态', dataIndex: 'status', width: 80, render: (v: string) => <StatusTag status={v} /> },
+      ]}
+    />
+  );
+}
+
+// --------------------------------------------------------------- billing profiles
+interface BillingValues {
+  /** `${ownerKind}:${ownerId}` — one grouped select for both owner kinds. */
+  ownerRef: string;
+  title: string;
+  taxNo?: string;
+  address?: string;
+  phone?: string;
+  bankName?: string;
+  bankAccount?: string;
+  invoiceType: 'special' | 'general';
+  recipientEmail?: string;
+  remarks?: string;
+}
+
+const INVOICE_TYPE_LABELS: Record<string, string> = {
+  special: '增值税专用发票',
+  general: '普通发票',
+};
+
+function parseOwnerRef(ref: string): { ownerKind: 'enterprise' | 'supplier'; ownerId: string } {
+  const [kind, id] = ref.split(':');
+  return { ownerKind: kind === 'supplier' ? 'supplier' : 'enterprise', ownerId: id };
+}
+
+export function BillingPage({ user }: { user: SessionUser }) {
+  const [owners, setOwners] = useState<{ enterprises: EnterpriseEntity[]; suppliers: Supplier[] }>({
+    enterprises: [],
+    suppliers: [],
+  });
+  useEffect(() => {
+    Promise.all([fetchAllEnterpriseEntities(), fetchAllSuppliers()])
+      .then(([e, s]) => setOwners({ enterprises: e.list, suppliers: s.list }))
+      .catch(() => undefined);
+  }, []);
+  const fetchRows = useCallback(async () => (await fetchBillingProfiles()).list, []);
+  const ownerNameOf = (ref: string): string => {
+    const { ownerKind, ownerId } = parseOwnerRef(ref);
+    const pool = ownerKind === 'enterprise' ? owners.enterprises : owners.suppliers;
+    return pool.find((o) => o.id === ownerId)?.name ?? '';
+  };
+  return (
+    <MaintenancePage<BillingProfile, BillingValues>
+      cardTitle="开票信息维护"
+      entityLabel="开票信息"
+      typeCode="billing"
+      user={user}
+      canCreate={hasPerm(user, 'billing:create')}
+      canUpdate={hasPerm(user, 'billing:update')}
+      fetchRows={fetchRows}
+      emptyValues={{
+        ownerRef: '',
+        title: '',
+        taxNo: '',
+        address: '',
+        phone: '',
+        bankName: '',
+        bankAccount: '',
+        invoiceType: 'special',
+        recipientEmail: '',
+        remarks: '',
+      }}
+      toValues={(r) => ({
+        ownerRef: `${r.ownerKind}:${r.ownerId}`,
+        title: r.title,
+        taxNo: r.taxNo ?? '',
+        address: r.address ?? '',
+        phone: r.phone ?? '',
+        bankName: r.bankName ?? '',
+        bankAccount: r.bankAccount ?? '',
+        invoiceType: r.invoiceType,
+        recipientEmail: r.recipientEmail ?? '',
+        remarks: r.remarks ?? '',
+      })}
+      renderFields={() => (
+        <>
+          <Form.Item label="归属（企业主体 / 供应商）" name="ownerRef" rules={[{ required: true }]}>
+            <Select
+              placeholder="先选择开票信息归属"
+              options={[
+                {
+                  label: '企业主体',
+                  options: owners.enterprises.map((e) => ({ label: e.name, value: `enterprise:${e.id}` })),
+                },
+                {
+                  label: '供应商',
+                  options: owners.suppliers.map((s) => ({ label: s.name, value: `supplier:${s.id}` })),
+                },
+              ]}
+            />
+          </Form.Item>
+          <Form.Item label="开票抬头" name="title" rules={[{ required: true }]}>
+            <Input />
+          </Form.Item>
+          <Form.Item label="纳税人识别号" name="taxNo">
+            <Input />
+          </Form.Item>
+          <Form.Item label="发票类型" name="invoiceType" rules={[{ required: true }]}>
+            <Select
+              options={[
+                { label: '增值税专用发票', value: 'special' },
+                { label: '普通发票', value: 'general' },
+              ]}
+            />
+          </Form.Item>
+          <Form.Item label="地址" name="address">
+            <Input />
+          </Form.Item>
+          <Form.Item label="电话" name="phone">
+            <Input />
+          </Form.Item>
+          <Form.Item label="开户行" name="bankName">
+            <Input />
+          </Form.Item>
+          <Form.Item label="银行账号" name="bankAccount">
+            <Input />
+          </Form.Item>
+          <Form.Item label="收票邮箱" name="recipientEmail">
+            <Input />
+          </Form.Item>
+          <Form.Item label="备注" name="remarks">
+            <Input />
+          </Form.Item>
+        </>
+      )}
+      onCreate={async (values) => {
+        const { ownerRef, ...rest } = values;
+        const result = await createBillingProfile({
+          ...parseOwnerRef(ownerRef),
+          ...rest,
+          quickCreate: false,
+          createdFrom: 'maintenance',
+        });
+        return result.alreadyExists ? `开票信息「${result.record.title}」已存在` : '开票信息已创建';
+      }}
+      onUpdate={async (id, values) => {
+        const { ownerRef, ...rest } = values;
+        await updateBillingProfile(id, { ...parseOwnerRef(ownerRef), ...rest, incomplete: false });
+      }}
+      onToggleStatus={async (row) => {
+        await updateBillingProfile(row.id, { status: row.status === 'enabled' ? 'disabled' : 'enabled' });
+      }}
+      summarize={(r) => `${r.ownerName} · ${r.title}`}
+      summarizeValues={(v) => `${ownerNameOf(v.ownerRef)} · ${v.title}`}
+      columns={[
+        {
+          title: '归属',
+          width: 240,
+          render: (_: unknown, r: BillingProfile) =>
+            `${r.ownerKind === 'enterprise' ? '企业主体' : '供应商'}：${r.ownerName}`,
+        },
+        { title: '开票抬头', dataIndex: 'title', width: 220 },
+        { title: '税号', dataIndex: 'taxNo', width: 180, render: (v: string | null) => v ?? '—' },
+        {
+          title: '发票类型',
+          dataIndex: 'invoiceType',
+          width: 130,
+          render: (v: string) => INVOICE_TYPE_LABELS[v] ?? v,
+        },
+        { title: '开户行', dataIndex: 'bankName', width: 180, render: (v: string | null) => v ?? '—' },
+        { title: '账号', dataIndex: 'bankAccount', width: 180, render: (v: string | null) => v ?? '—' },
+        {
+          title: '标记',
+          width: 180,
+          ellipsis: false,
+          render: (_: unknown, r: BillingProfile) => (
             <RecordFlags incomplete={r.incomplete} createdFrom={r.createdFrom} />
           ),
         },

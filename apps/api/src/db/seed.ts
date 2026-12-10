@@ -1,4 +1,4 @@
-import { ALL_PERMISSION_CODES, PERMISSIONS } from '@nexora/shared';
+import { ALL_PERMISSION_CODES, BUYER_DEFAULT, PERMISSIONS } from '@nexora/shared';
 
 /**
  * Seed catalogue for module 1 (brief step 5): every permission code from the
@@ -33,6 +33,14 @@ const PERMISSION_NAMES: Record<string, string> = {
   'manufacturer:create': '创建制造工厂',
   'manufacturer:update': '修改制造工厂',
   'manufacturer:disable': '停用制造工厂',
+  'enterprise:read': '查看企业主体',
+  'enterprise:create': '创建企业主体',
+  'enterprise:update': '修改企业主体',
+  'enterprise:disable': '停用企业主体',
+  'billing:read': '查看开票信息',
+  'billing:create': '创建开票信息',
+  'billing:update': '修改开票信息',
+  'billing:disable': '停用开票信息',
   'dictionary:read': '查看字典',
   'dictionary:create': '创建字典选项',
   'dictionary:update': '修改字典选项',
@@ -178,6 +186,63 @@ export const PURCHASE_ROLE_NEW_CODES_GRANT = {
   ],
 } as const;
 
+/**
+ * Default enterprise entity seed (design 2026-12-10): the BUYER_DEFAULT
+ * company （广东复高） becomes the maintained default entity. Inserted with
+ * ON CONFLICT (name) DO NOTHING by MigrationService, so maintenance-UI
+ * edits are never overwritten.
+ */
+export interface EnterpriseEntitySeed {
+  name: string;
+  address: string;
+  contactName: string;
+  contactPhone: string;
+  contactEmail: string | null;
+}
+
+export const ENTERPRISE_ENTITY_SEEDS: EnterpriseEntitySeed[] = [
+  {
+    name: BUYER_DEFAULT.buyerCompanyName,
+    address: BUYER_DEFAULT.buyerAddress,
+    contactName: BUYER_DEFAULT.buyerContactName,
+    contactPhone: BUYER_DEFAULT.buyerContactPhone,
+    contactEmail: BUYER_DEFAULT.buyerContactEmail,
+  },
+];
+
+/**
+ * One-time grants for the enterprise/billing module (design 2026-12-10):
+ * purchase maintains entities and billing profiles end-to-end (same口径 as
+ * suppliers); finance only reads them (invoice handling starts there).
+ */
+export const ENTERPRISE_BILLING_ROLE_GRANTS = [
+  {
+    key: '20261210_enterprise_billing_purchase_role',
+    roleCode: 'purchase',
+    codes: [
+      'enterprise:read',
+      'enterprise:create',
+      'enterprise:update',
+      'enterprise:disable',
+      'billing:read',
+      'billing:create',
+      'billing:update',
+      'billing:disable',
+    ],
+  },
+  {
+    key: '20261210_enterprise_billing_finance_role',
+    roleCode: 'finance',
+    codes: ['enterprise:read', 'billing:read'],
+  },
+] as const;
+
+/** Every one-time role grant, applied in order by MigrationService. */
+export const ONE_TIME_ROLE_GRANTS = [
+  PURCHASE_ROLE_NEW_CODES_GRANT,
+  ...ENTERPRISE_BILLING_ROLE_GRANTS,
+] as const;
+
 export interface PermissionSeed {
   code: string;
   name: string;
@@ -222,6 +287,8 @@ export const ROLE_SEEDS: RoleSeed[] = [
       P.SUPPLIER_DISABLE, P.WAREHOUSE_CREATE, P.WAREHOUSE_UPDATE, P.WAREHOUSE_DISABLE,
       P.MANUFACTURER_READ, P.MANUFACTURER_CREATE, P.MANUFACTURER_UPDATE,
       P.MANUFACTURER_DISABLE,
+      P.ENTERPRISE_READ, P.ENTERPRISE_CREATE, P.ENTERPRISE_UPDATE, P.ENTERPRISE_DISABLE,
+      P.BILLING_READ, P.BILLING_CREATE, P.BILLING_UPDATE, P.BILLING_DISABLE,
     ],
   },
   {
@@ -246,6 +313,9 @@ export const ROLE_SEEDS: RoleSeed[] = [
     code: 'finance',
     name: '财务',
     description: '财务查看与审批',
-    permissions: [P.FINANCE_READ, P.FINANCE_CREATE, P.FINANCE_APPROVE, P.PURCHASE_READ],
+    permissions: [
+      P.FINANCE_READ, P.FINANCE_CREATE, P.FINANCE_APPROVE, P.PURCHASE_READ,
+      P.ENTERPRISE_READ, P.BILLING_READ,
+    ],
   },
 ];

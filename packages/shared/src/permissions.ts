@@ -32,6 +32,16 @@ export const PERMISSIONS = {
   MANUFACTURER_CREATE: 'manufacturer:create',
   MANUFACTURER_UPDATE: 'manufacturer:update',
   MANUFACTURER_DISABLE: 'manufacturer:disable',
+  // Enterprise entities (our own companies / buyer letterheads) and their
+  // billing (invoice) profiles, shared with suppliers (design 2026-12-10).
+  ENTERPRISE_READ: 'enterprise:read',
+  ENTERPRISE_CREATE: 'enterprise:create',
+  ENTERPRISE_UPDATE: 'enterprise:update',
+  ENTERPRISE_DISABLE: 'enterprise:disable',
+  BILLING_READ: 'billing:read',
+  BILLING_CREATE: 'billing:create',
+  BILLING_UPDATE: 'billing:update',
+  BILLING_DISABLE: 'billing:disable',
   // Generic dictionaries / option categories (design 2026-12-04 §2): the
   // maintenance UI and the CreatableSelect inline-create gate.
   DICTIONARY_READ: 'dictionary:read',

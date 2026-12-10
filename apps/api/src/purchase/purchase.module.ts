@@ -1,7 +1,9 @@
 import { Module } from '@nestjs/common';
 import {
+  BillingProfilesController,
   DeliveryWarehousesController,
   DictionariesController,
+  EnterpriseEntitiesController,
   ManufacturersController,
   OptionTypesController,
   PurchaseOrdersController,
@@ -27,6 +29,8 @@ import { DocumentPdfService } from './document-pdf.service';
     SuppliersController,
     ManufacturersController,
     DeliveryWarehousesController,
+    EnterpriseEntitiesController,
+    BillingProfilesController,
     OptionTypesController,
     DictionariesController,
   ],

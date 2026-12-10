@@ -372,4 +372,58 @@ CREATE TABLE IF NOT EXISTS seed_grants (
 );
 `,
   },
+  {
+    // Enterprise entities + billing profiles (design 2026-12-10): our own
+    // companies become maintained master data (the default entity feeds
+    // the PO buyer letterhead, replacing the hardcoded-only BUYER_DEFAULT),
+    // and invoice （开票） information for both our entities and suppliers
+    // gets its own maintained table. New tables only.
+    id: '0004_enterprise_billing',
+    sql: /* sql */ `
+CREATE TABLE IF NOT EXISTS enterprise_entities (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  name TEXT NOT NULL UNIQUE,
+  address TEXT,
+  contact_name TEXT,
+  contact_phone TEXT,
+  contact_email TEXT,
+  tax_no TEXT,
+  is_default BOOLEAN NOT NULL DEFAULT false,
+  status TEXT NOT NULL DEFAULT 'enabled' CHECK (status IN ('enabled', 'disabled')),
+  incomplete BOOLEAN NOT NULL DEFAULT false,
+  created_from TEXT NOT NULL DEFAULT 'maintenance',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deleted_at TIMESTAMPTZ,
+  created_by UUID
+);
+-- At most one live default entity at a time.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_enterprise_entities_one_default
+  ON enterprise_entities (is_default) WHERE is_default AND deleted_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS billing_profiles (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  owner_kind TEXT NOT NULL CHECK (owner_kind IN ('enterprise', 'supplier')),
+  owner_id UUID NOT NULL,
+  owner_name TEXT NOT NULL,
+  title TEXT NOT NULL,
+  tax_no TEXT,
+  address TEXT,
+  phone TEXT,
+  bank_name TEXT,
+  bank_account TEXT,
+  invoice_type TEXT NOT NULL DEFAULT 'special' CHECK (invoice_type IN ('special', 'general')),
+  recipient_email TEXT,
+  remarks TEXT,
+  status TEXT NOT NULL DEFAULT 'enabled' CHECK (status IN ('enabled', 'disabled')),
+  incomplete BOOLEAN NOT NULL DEFAULT false,
+  created_from TEXT NOT NULL DEFAULT 'maintenance',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deleted_at TIMESTAMPTZ,
+  created_by UUID
+);
+CREATE INDEX IF NOT EXISTS idx_billing_profiles_owner ON billing_profiles (owner_kind, owner_id, status);
+`,
+  },
 ];

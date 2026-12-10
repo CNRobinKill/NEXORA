@@ -133,6 +133,123 @@ export interface CreateArchiveResult<T> {
   alreadyExists: boolean;
 }
 
+// ---------------------------------------------------------------------------
+// Enterprise entities + billing profiles (design 2026-12-10)
+// ---------------------------------------------------------------------------
+
+/**
+ * Our own enterprise entities （企业主体）: the buyer letterheads that appear
+ * on purchase orders. Exactly one enabled entity should be flagged
+ * `isDefault`; PO creation snapshots it as the buyer when the request does
+ * not carry explicit buyer fields (BUYER_DEFAULT is the last-resort fallback).
+ */
+export const enterpriseEntitySchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  address: z.string().nullable(),
+  contactName: z.string().nullable(),
+  contactPhone: z.string().nullable(),
+  contactEmail: z.string().nullable(),
+  /** Unified social credit code （统一社会信用代码）. */
+  taxNo: z.string().nullable(),
+  isDefault: z.boolean(),
+  status: entityStatusSchema,
+  incomplete: z.boolean(),
+  createdFrom: z.string(),
+});
+export type EnterpriseEntity = z.infer<typeof enterpriseEntitySchema>;
+
+export const createEnterpriseEntityRequestSchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  address: z.string().trim().max(300).optional(),
+  contactName: z.string().trim().max(100).optional(),
+  contactPhone: z.string().trim().max(64).optional(),
+  contactEmail: z.string().trim().max(200).optional(),
+  taxNo: z.string().trim().max(64).optional(),
+  isDefault: z.boolean().default(false),
+  quickCreate: z.boolean().default(false),
+  createdFrom: z.enum(['maintenance', 'inline']).default('maintenance'),
+});
+export type CreateEnterpriseEntityRequest = z.infer<typeof createEnterpriseEntityRequestSchema>;
+
+export const updateEnterpriseEntityRequestSchema = z.object({
+  name: z.string().trim().min(1).max(200).optional(),
+  address: z.string().trim().max(300).nullable().optional(),
+  contactName: z.string().trim().max(100).nullable().optional(),
+  contactPhone: z.string().trim().max(64).nullable().optional(),
+  contactEmail: z.string().trim().max(200).nullable().optional(),
+  taxNo: z.string().trim().max(64).nullable().optional(),
+  isDefault: z.boolean().optional(),
+  status: entityStatusSchema.optional(),
+  incomplete: z.boolean().optional(),
+});
+export type UpdateEnterpriseEntityRequest = z.infer<typeof updateEnterpriseEntityRequestSchema>;
+
+/** Who a billing profile belongs to: one of our entities, or a supplier. */
+export const billingOwnerKindSchema = z.enum(['enterprise', 'supplier']);
+export type BillingOwnerKind = z.infer<typeof billingOwnerKindSchema>;
+
+/** 增值税专用发票 (special) vs 普通发票 (general). */
+export const invoiceTypeSchema = z.enum(['special', 'general']);
+export type InvoiceType = z.infer<typeof invoiceTypeSchema>;
+
+export const billingProfileSchema = z.object({
+  id: z.string().uuid(),
+  ownerKind: billingOwnerKindSchema,
+  ownerId: z.string().uuid(),
+  /** Display snapshot of the owner's name at write time. */
+  ownerName: z.string(),
+  /** 开票抬头 (invoice title). */
+  title: z.string(),
+  /** 纳税人识别号. */
+  taxNo: z.string().nullable(),
+  address: z.string().nullable(),
+  phone: z.string().nullable(),
+  bankName: z.string().nullable(),
+  bankAccount: z.string().nullable(),
+  invoiceType: invoiceTypeSchema,
+  recipientEmail: z.string().nullable(),
+  remarks: z.string().nullable(),
+  status: entityStatusSchema,
+  incomplete: z.boolean(),
+  createdFrom: z.string(),
+});
+export type BillingProfile = z.infer<typeof billingProfileSchema>;
+
+export const createBillingProfileRequestSchema = z.object({
+  ownerKind: billingOwnerKindSchema,
+  ownerId: z.string().uuid(),
+  title: z.string().trim().min(1).max(200),
+  taxNo: z.string().trim().max(64).optional(),
+  address: z.string().trim().max(300).optional(),
+  phone: z.string().trim().max(64).optional(),
+  bankName: z.string().trim().max(200).optional(),
+  bankAccount: z.string().trim().max(64).optional(),
+  invoiceType: invoiceTypeSchema.default('special'),
+  recipientEmail: z.string().trim().max(200).optional(),
+  remarks: z.string().trim().max(500).optional(),
+  quickCreate: z.boolean().default(false),
+  createdFrom: z.enum(['maintenance', 'inline']).default('maintenance'),
+});
+export type CreateBillingProfileRequest = z.infer<typeof createBillingProfileRequestSchema>;
+
+export const updateBillingProfileRequestSchema = z.object({
+  ownerKind: billingOwnerKindSchema.optional(),
+  ownerId: z.string().uuid().optional(),
+  title: z.string().trim().min(1).max(200).optional(),
+  taxNo: z.string().trim().max(64).nullable().optional(),
+  address: z.string().trim().max(300).nullable().optional(),
+  phone: z.string().trim().max(64).nullable().optional(),
+  bankName: z.string().trim().max(200).nullable().optional(),
+  bankAccount: z.string().trim().max(64).nullable().optional(),
+  invoiceType: invoiceTypeSchema.optional(),
+  recipientEmail: z.string().trim().max(200).nullable().optional(),
+  remarks: z.string().trim().max(500).nullable().optional(),
+  status: entityStatusSchema.optional(),
+  incomplete: z.boolean().optional(),
+});
+export type UpdateBillingProfileRequest = z.infer<typeof updateBillingProfileRequestSchema>;
+
 /** Default buyer entity (广东复高新材料有限公司) from the real PO header. */
 export const BUYER_DEFAULT = {
   buyerCompanyName: '广东复高新材料有限公司',
