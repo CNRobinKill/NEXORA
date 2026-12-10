@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import {
+  activateEnterpriseEntityRequestSchema,
   createBillingProfileRequestSchema,
   createDeliveryWarehouseRequestSchema,
   createEnterpriseEntityRequestSchema,
@@ -14,6 +15,7 @@ import {
   updateEnterpriseEntityRequestSchema,
   updateManufacturerRequestSchema,
   updateSupplierRequestSchema,
+  type ActivateEnterpriseEntityRequest,
   type BillingProfile,
   type CreateArchiveResult,
   type CreateBillingProfileRequest,
@@ -84,7 +86,7 @@ interface EnterpriseEntityRow {
   contact_phone: string | null;
   contact_email: string | null;
   tax_no: string | null;
-  is_default: boolean;
+  is_active: boolean;
   status: 'enabled' | 'disabled';
   incomplete: boolean;
   created_from: string;
@@ -97,7 +99,7 @@ interface BillingProfileRow {
   owner_id: string;
   owner_name: string;
   title: string;
-  tax_no: string | null;
+  tax_no: string;
   address: string | null;
   phone: string | null;
   bank_name: string | null;
@@ -118,7 +120,7 @@ const WAREHOUSE_COLUMNS = `id, name, address, consignee_company, consignee_name,
 const MANUFACTURER_COLUMNS = `id, name, address, contact_name, contact_phone, contact_email,
   status, incomplete, created_from`;
 const ENTERPRISE_COLUMNS = `id, name, address, contact_name, contact_phone, contact_email,
-  tax_no, is_default, status, incomplete, created_from`;
+  tax_no, is_active, status, incomplete, created_from`;
 const BILLING_COLUMNS = `id, owner_kind, owner_id, owner_name, title, tax_no, address, phone,
   bank_name, bank_account, invoice_type, recipient_email, remarks, status, incomplete, created_from`;
 
@@ -160,7 +162,7 @@ function toEnterpriseEntity(row: EnterpriseEntityRow): EnterpriseEntity {
     contactPhone: row.contact_phone,
     contactEmail: row.contact_email,
     taxNo: row.tax_no,
-    isDefault: row.is_default,
+    isActive: row.is_active,
     status: row.status,
     incomplete: row.incomplete,
     createdFrom: row.created_from,
@@ -641,19 +643,10 @@ export class PurchaseMasterDataService {
     const offset = (parsed.page - 1) * parsed.pageSize;
     const rows = await this.db.query<EnterpriseEntityRow>(
       `SELECT ${ENTERPRISE_COLUMNS} FROM enterprise_entities WHERE ${whereSql}
-       ORDER BY is_default DESC, created_at LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+       ORDER BY is_active DESC, created_at LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
       [...params, parsed.pageSize, offset],
     );
     return paginated(rows.map(toEnterpriseEntity), Number(totalRow?.count ?? 0), parsed.page, parsed.pageSize);
-  }
-
-  /** Clear the default flag on every other live entity (single-default rule). */
-  private async clearOtherDefaults(exceptId: string | null): Promise<void> {
-    await this.db.query(
-      `UPDATE enterprise_entities SET is_default = false, updated_at = now()
-       WHERE is_default AND deleted_at IS NULL AND ($1::uuid IS NULL OR id <> $1::uuid)`,
-      [exceptId],
-    );
   }
 
   async createEnterpriseEntity(
@@ -672,11 +665,12 @@ export class PurchaseMasterDataService {
       }
       return { record: toEnterpriseEntity(existing), alreadyExists: true };
     }
-    if (parsed.isDefault) await this.clearOtherDefaults(null);
+    // New entities are never active at creation (design 2026-12-11):
+    // becoming the可用主体 goes through the activate endpoint only.
     const row = await this.db.queryOne<EnterpriseEntityRow>(
       `INSERT INTO enterprise_entities (name, address, contact_name, contact_phone, contact_email,
-         tax_no, is_default, incomplete, created_from, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING ${ENTERPRISE_COLUMNS}`,
+         tax_no, incomplete, created_from, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING ${ENTERPRISE_COLUMNS}`,
       [
         parsed.name,
         parsed.address ?? null,
@@ -684,7 +678,6 @@ export class PurchaseMasterDataService {
         parsed.contactPhone ?? null,
         parsed.contactEmail ?? null,
         parsed.taxNo ?? null,
-        parsed.isDefault,
         parsed.quickCreate,
         parsed.createdFrom,
         actorId,
@@ -723,7 +716,8 @@ export class PurchaseMasterDataService {
       );
       if (clash && clash.id !== id) throw new BadRequestException(`企业主体「${parsed.name}」已存在`);
     }
-    if (parsed.isDefault) await this.clearOtherDefaults(id);
+    // is_active is deliberately absent here (design 2026-12-11): a plain
+    // update can never switch the可用主体 — only activateEnterpriseEntity can.
     const row = await this.db.queryOne<EnterpriseEntityRow>(
       `UPDATE enterprise_entities SET
          name = COALESCE($2, name),
@@ -732,9 +726,8 @@ export class PurchaseMasterDataService {
          contact_phone = CASE WHEN $7 THEN $8 ELSE contact_phone END,
          contact_email = CASE WHEN $9 THEN $10 ELSE contact_email END,
          tax_no = CASE WHEN $11 THEN $12 ELSE tax_no END,
-         is_default = COALESCE($13, is_default),
-         status = COALESCE($14, status),
-         incomplete = COALESCE($15, incomplete),
+         status = COALESCE($13, status),
+         incomplete = COALESCE($14, incomplete),
          updated_at = now()
        WHERE id = $1 RETURNING ${ENTERPRISE_COLUMNS}`,
       [
@@ -745,7 +738,6 @@ export class PurchaseMasterDataService {
         parsed.contactPhone !== undefined, parsed.contactPhone ?? null,
         parsed.contactEmail !== undefined, parsed.contactEmail ?? null,
         parsed.taxNo !== undefined, parsed.taxNo ?? null,
-        parsed.isDefault ?? null,
         parsed.status ?? null,
         parsed.incomplete ?? null,
       ],
@@ -760,6 +752,67 @@ export class PurchaseMasterDataService {
       entity: 'enterprise_entity',
       entityId: record.id,
       before: toEnterpriseEntity(before),
+      after: record,
+    });
+    return record;
+  }
+
+  /**
+   * Make one entity the single active （可用） subject (design 2026-12-11).
+   * The caller must retype the entity's full name (`confirmName`, compared
+   * trimmed against the stored name) — a mismatch is a 400 and nothing
+   * changes. The switch itself is one transaction: every other entity is
+   * deactivated, the target is activated and forced to status 'enabled'
+   * (the partial unique index on is_active is the backstop).
+   */
+  async activateEnterpriseEntity(
+    id: string,
+    input: ActivateEnterpriseEntityRequest,
+    actorId: string,
+  ): Promise<EnterpriseEntity> {
+    const parsed = activateEnterpriseEntityRequestSchema.parse(input);
+    const before = await this.db.queryOne<EnterpriseEntityRow>(
+      `SELECT ${ENTERPRISE_COLUMNS} FROM enterprise_entities WHERE id = $1 AND deleted_at IS NULL`,
+      [id],
+    );
+    if (!before) throw new NotFoundException(`enterprise entity not found: ${id}`);
+    if (parsed.confirmName.trim() !== before.name) {
+      throw new BadRequestException(
+        `输入的主体名称与「${before.name}」不一致，启用未执行`,
+      );
+    }
+    const previousActive = await this.db.queryOne<EnterpriseEntityRow>(
+      `SELECT ${ENTERPRISE_COLUMNS} FROM enterprise_entities
+       WHERE is_active AND deleted_at IS NULL AND id <> $1`,
+      [id],
+    );
+    const row = await this.db.transaction(async (client) => {
+      await client.query(
+        `UPDATE enterprise_entities SET is_active = false, updated_at = now()
+         WHERE is_active AND deleted_at IS NULL AND id <> $1`,
+        [id],
+      );
+      const result = await client.query<EnterpriseEntityRow>(
+        `UPDATE enterprise_entities SET is_active = true, status = 'enabled', updated_at = now()
+         WHERE id = $1 AND deleted_at IS NULL RETURNING ${ENTERPRISE_COLUMNS}`,
+        [id],
+      );
+      return result.rows[0] ?? null;
+    });
+    if (!row) throw new NotFoundException(`enterprise entity not found: ${id}`);
+    const record = toEnterpriseEntity(row);
+    await this.audit.record({
+      actorId,
+      actorType: 'user',
+      action: 'enterprise.activate',
+      entity: 'enterprise_entity',
+      entityId: record.id,
+      before: {
+        ...toEnterpriseEntity(before),
+        previouslyActive: previousActive
+          ? { id: previousActive.id, name: previousActive.name }
+          : null,
+      },
       after: record,
     });
     return record;
@@ -842,7 +895,7 @@ export class PurchaseMasterDataService {
         parsed.ownerId,
         ownerName,
         parsed.title,
-        parsed.taxNo ?? null,
+        parsed.taxNo,
         parsed.address ?? null,
         parsed.phone ?? null,
         parsed.bankName ?? null,

@@ -139,9 +139,12 @@ export interface CreateArchiveResult<T> {
 
 /**
  * Our own enterprise entities （企业主体）: the buyer letterheads that appear
- * on purchase orders. Exactly one enabled entity should be flagged
- * `isDefault`; PO creation snapshots it as the buyer when the request does
- * not carry explicit buyer fields (BUYER_DEFAULT is the last-resort fallback).
+ * on purchase orders. Exactly one entity is `isActive` （当前可用主体） at
+ * any time (design 2026-12-11); PO creation snapshots it as the buyer when
+ * the request does not carry explicit buyer fields (BUYER_DEFAULT is the
+ * last-resort fallback). The active flag is NOT settable through create or
+ * update — switching goes through the dedicated activate endpoint, which
+ * requires typing the entity's full name as confirmation.
  */
 export const enterpriseEntitySchema = z.object({
   id: z.string().uuid(),
@@ -152,7 +155,7 @@ export const enterpriseEntitySchema = z.object({
   contactEmail: z.string().nullable(),
   /** Unified social credit code （统一社会信用代码）. */
   taxNo: z.string().nullable(),
-  isDefault: z.boolean(),
+  isActive: z.boolean(),
   status: entityStatusSchema,
   incomplete: z.boolean(),
   createdFrom: z.string(),
@@ -166,7 +169,6 @@ export const createEnterpriseEntityRequestSchema = z.object({
   contactPhone: z.string().trim().max(64).optional(),
   contactEmail: z.string().trim().max(200).optional(),
   taxNo: z.string().trim().max(64).optional(),
-  isDefault: z.boolean().default(false),
   quickCreate: z.boolean().default(false),
   createdFrom: z.enum(['maintenance', 'inline']).default('maintenance'),
 });
@@ -179,11 +181,20 @@ export const updateEnterpriseEntityRequestSchema = z.object({
   contactPhone: z.string().trim().max(64).nullable().optional(),
   contactEmail: z.string().trim().max(200).nullable().optional(),
   taxNo: z.string().trim().max(64).nullable().optional(),
-  isDefault: z.boolean().optional(),
   status: entityStatusSchema.optional(),
   incomplete: z.boolean().optional(),
 });
 export type UpdateEnterpriseEntityRequest = z.infer<typeof updateEnterpriseEntityRequestSchema>;
+
+/**
+ * Activate request (design 2026-12-11): the caller must retype the entity's
+ * full name; the server compares it (trimmed) against the stored name and
+ * refuses with 400 on any mismatch, so activation is never a stray click.
+ */
+export const activateEnterpriseEntityRequestSchema = z.object({
+  confirmName: z.string(),
+});
+export type ActivateEnterpriseEntityRequest = z.infer<typeof activateEnterpriseEntityRequestSchema>;
 
 /** Who a billing profile belongs to: one of our entities, or a supplier. */
 export const billingOwnerKindSchema = z.enum(['enterprise', 'supplier']);
@@ -201,8 +212,8 @@ export const billingProfileSchema = z.object({
   ownerName: z.string(),
   /** 开票抬头 (invoice title). */
   title: z.string(),
-  /** 纳税人识别号. */
-  taxNo: z.string().nullable(),
+  /** 纳税人识别号 (mandatory since design 2026-12-11; column is NOT NULL). */
+  taxNo: z.string(),
   address: z.string().nullable(),
   phone: z.string().nullable(),
   bankName: z.string().nullable(),
@@ -220,7 +231,8 @@ export const createBillingProfileRequestSchema = z.object({
   ownerKind: billingOwnerKindSchema,
   ownerId: z.string().uuid(),
   title: z.string().trim().min(1).max(200),
-  taxNo: z.string().trim().max(64).optional(),
+  /** 纳税人识别号 is required on create (design 2026-12-11). */
+  taxNo: z.string().trim().min(1).max(64),
   address: z.string().trim().max(300).optional(),
   phone: z.string().trim().max(64).optional(),
   bankName: z.string().trim().max(200).optional(),
@@ -237,7 +249,12 @@ export const updateBillingProfileRequestSchema = z.object({
   ownerKind: billingOwnerKindSchema.optional(),
   ownerId: z.string().uuid().optional(),
   title: z.string().trim().min(1).max(200).optional(),
-  taxNo: z.string().trim().max(64).nullable().optional(),
+  /**
+   * 纳税人识别号 on update (design 2026-12-11): omitting it leaves the stored
+   * value untouched, but it can never be cleared — an empty/blank string (or
+   * null) fails validation with 400 instead of blanking the column.
+   */
+  taxNo: z.string().trim().min(1).max(64).optional(),
   address: z.string().trim().max(300).nullable().optional(),
   phone: z.string().trim().max(64).nullable().optional(),
   bankName: z.string().trim().max(200).nullable().optional(),

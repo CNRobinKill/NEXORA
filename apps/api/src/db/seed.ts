@@ -187,8 +187,9 @@ export const PURCHASE_ROLE_NEW_CODES_GRANT = {
 } as const;
 
 /**
- * Default enterprise entity seed (design 2026-12-10): the BUYER_DEFAULT
- * company （广东复高） becomes the maintained default entity. Inserted with
+ * Enterprise entity seed (design 2026-12-10; activation model 2026-12-11):
+ * the BUYER_DEFAULT company （广东复高） becomes the maintained entity and
+ * starts out as the active （可用） subject on fresh installs. Inserted with
  * ON CONFLICT (name) DO NOTHING by MigrationService, so maintenance-UI
  * edits are never overwritten.
  */

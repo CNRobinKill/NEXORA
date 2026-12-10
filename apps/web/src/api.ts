@@ -1,4 +1,5 @@
 import type {
+  ActivateEnterpriseEntityRequest,
   ApiResponse,
   ApprovePurchaseRequisitionRequest,
   AvailablePrLine,
@@ -389,6 +390,22 @@ export async function updateEnterpriseEntity(
 ): Promise<EnterpriseEntity> {
   return apiFetch<EnterpriseEntity>(`/api/v1/enterprise-entities/${id}`, {
     method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+}
+
+/**
+ * Make an entity the single active （可用） subject (design 2026-12-11).
+ * The server re-checks `confirmName` against the entity's full name and
+ * refuses with 400 on mismatch; the UI only enables its confirm button
+ * once the typed name matches.
+ */
+export async function activateEnterpriseEntity(
+  id: string,
+  input: ActivateEnterpriseEntityRequest,
+): Promise<EnterpriseEntity> {
+  return apiFetch<EnterpriseEntity>(`/api/v1/enterprise-entities/${id}/activate`, {
+    method: 'POST',
     body: JSON.stringify(input),
   });
 }

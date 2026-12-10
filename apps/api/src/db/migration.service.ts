@@ -211,11 +211,14 @@ export class MigrationService implements OnModuleInit {
         [warehouse.name, warehouse.address, warehouse.consigneeCompany, warehouse.consigneeName, warehouse.consigneePhone],
       );
     }
-    // Default enterprise entity （广东复高， design 2026-12-10): the first
-    // seed becomes the default buyer letterhead for new purchase orders.
+    // Active enterprise entity （广东复高， design 2026-12-10; activation
+    // model 2026-12-11): the first seed starts out as the active （可用）
+    // subject — the buyer letterhead for new purchase orders. Deployed
+    // databases keep whatever activation state they already have
+    // (migration 0005 carried is_default over to is_active).
     for (const [index, entity] of ENTERPRISE_ENTITY_SEEDS.entries()) {
       await this.db.query(
-        `INSERT INTO enterprise_entities (name, address, contact_name, contact_phone, contact_email, is_default)
+        `INSERT INTO enterprise_entities (name, address, contact_name, contact_phone, contact_email, is_active)
          VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (name) DO NOTHING`,
         [entity.name, entity.address, entity.contactName, entity.contactPhone, entity.contactEmail, index === 0],
       );

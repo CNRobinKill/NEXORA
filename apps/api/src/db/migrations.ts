@@ -426,4 +426,22 @@ CREATE TABLE IF NOT EXISTS billing_profiles (
 CREATE INDEX IF NOT EXISTS idx_billing_profiles_owner ON billing_profiles (owner_kind, owner_id, status);
 `,
   },
+  {
+    // Enterprise activation model (design 2026-12-11): exactly one entity
+    // is the *active* （可用） subject at any time — `is_default` becomes
+    // `is_active`, existing defaults carry over, and switching happens only
+    // through POST /enterprise-entities/:id/activate. Billing tax numbers
+    // （纳税人识别号） become mandatory; every live profile already has one.
+    id: '0005_enterprise_active_billing_taxno',
+    sql: /* sql */ `
+ALTER TABLE enterprise_entities ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT false;
+UPDATE enterprise_entities SET is_active = true WHERE is_default;
+DROP INDEX IF EXISTS uq_enterprise_entities_one_default;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_enterprise_entities_one_active
+  ON enterprise_entities (is_active) WHERE is_active AND deleted_at IS NULL;
+ALTER TABLE enterprise_entities DROP COLUMN IF EXISTS is_default;
+
+ALTER TABLE billing_profiles ALTER COLUMN tax_no SET NOT NULL;
+`,
+  },
 ];

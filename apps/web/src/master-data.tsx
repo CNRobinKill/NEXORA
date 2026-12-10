@@ -25,6 +25,7 @@ import type {
   Supplier,
 } from '@nexora/shared';
 import {
+  activateEnterpriseEntity,
   createBillingProfile,
   createDeliveryWarehouse,
   createDictionaryOption,
@@ -50,7 +51,7 @@ import {
 import { DataTable } from './table-editor';
 import { hasPerm } from './purchase';
 
-const { Text } = Typography;
+const { Text, Paragraph } = Typography;
 
 function StatusTag({ status }: { status: string }) {
   return (
@@ -129,7 +130,15 @@ interface MaintenancePageProps<T extends { id: string; status: string }, V exten
   renderFields: () => ReactNode;
   onCreate: (values: V) => Promise<string>;
   onUpdate: (id: string, values: V) => Promise<void>;
-  onToggleStatus: (row: T) => Promise<void>;
+  onToggleStatus?: (row: T) => Promise<void>;
+  /**
+   * Hide the built-in 停用/启用此记录 button (design 2026-12-11: enterprise
+   * entities have no disable action — availability is switched exclusively
+   * through the dedicated 启用主体 flow).
+   */
+  hideStatusToggle?: boolean;
+  /** Extra editor-area actions rendered next to 保存修改 for the selected row. */
+  renderEditingActions?: (row: T) => ReactNode;
   summarize: (row: T) => string;
   summarizeValues?: (values: V) => string;
 }
@@ -149,6 +158,8 @@ function MaintenancePage<T extends { id: string; status: string }, V extends obj
   onCreate,
   onUpdate,
   onToggleStatus,
+  hideStatusToggle,
+  renderEditingActions,
   summarize,
   summarizeValues,
 }: MaintenancePageProps<T, V>) {
@@ -246,8 +257,9 @@ function MaintenancePage<T extends { id: string; status: string }, V extends obj
   };
 
   const onToggle = () => {
-    if (!editingRow) return;
+    if (!editingRow || !onToggleStatus) return;
     const row = editingRow;
+    const toggleStatus = onToggleStatus;
     const disabling = row.status === 'enabled';
     Modal.confirm({
       title: disabling ? `是否停用该${entityLabel}？` : `是否启用该${entityLabel}？`,
@@ -257,7 +269,7 @@ function MaintenancePage<T extends { id: string; status: string }, V extends obj
       okButtonProps: disabling ? { danger: true } : undefined,
       onOk: async () => {
         try {
-          await onToggleStatus(row);
+          await toggleStatus(row);
           void message.success(disabling ? '已停用' : '已启用');
           resetEditor();
           await reload();
@@ -314,11 +326,12 @@ function MaintenancePage<T extends { id: string; status: string }, V extends obj
             >
               {editingRow ? '保存修改' : '保存'}
             </Button>
-            {editingRow && canUpdate && (
+            {editingRow && canUpdate && !hideStatusToggle && (
               <Button danger={editingRow.status === 'enabled'} onClick={onToggle}>
                 {editingRow.status === 'enabled' ? '停用此记录' : '启用此记录'}
               </Button>
             )}
+            {editingRow && canUpdate && renderEditingActions?.(editingRow)}
             {(editingRow || dirty) && <Button onClick={onCancel}>取消编辑</Button>}
           </Space>
         </Form>
@@ -502,9 +515,11 @@ export function ManufacturersPage({ user }: { user: SessionUser }) {
 }
 
 // ----------------------------------------------------------------- warehouses
-// NOTE (2026-12-10): no longer mounted in the 基础资料 menu — Robin replaced
-// the menu entry with 企业主体信息维护. The page and the /delivery-warehouses
-// API stay: the PO create form's warehouse ArchiveSelect depends on them.
+// NOTE (2026-12-10, updated 2026-12-11): not a standalone 基础资料 menu
+// entry — Robin folded 收货仓库维护 into the 企业主体信息维护 page as its
+// second tab (design 2026-12-11 #3), so this component is rendered there
+// with `embedded` (no own Card). The /delivery-warehouses API also backs
+// the PO create form's warehouse ArchiveSelect.
 interface WarehouseValues {
   name: string;
   address?: string;
@@ -513,11 +528,18 @@ interface WarehouseValues {
   consigneePhone?: string;
 }
 
-export function WarehousesPage({ user }: { user: SessionUser }) {
+export function WarehousesPage({
+  user,
+  embedded = false,
+}: {
+  user: SessionUser;
+  /** Render bare (no Card) when hosted inside another page's tab. */
+  embedded?: boolean;
+}) {
   const fetchRows = useCallback(async () => (await fetchAllDeliveryWarehouses()).list, []);
   return (
     <MaintenancePage<DeliveryWarehouse, WarehouseValues>
-      cardTitle="收货仓库维护"
+      cardTitle={embedded ? undefined : '收货仓库维护'}
       entityLabel="仓库"
       typeCode="warehouse"
       user={user}
@@ -591,95 +613,194 @@ interface EnterpriseValues {
   contactPhone?: string;
   contactEmail?: string;
   taxNo?: string;
-  isDefault?: boolean;
 }
 
-export function EnterprisesPage({ user }: { user: SessionUser }) {
+/**
+ * 企业主体 tab (design 2026-12-11): exactly one entity is the active
+ * （可用） subject. There is deliberately NO default switch and NO
+ * 停用此记录 button on this page — switching the active subject goes
+ * through the 启用主体 button, which opens a confirmation modal that
+ * requires retyping the entity's full name before it can be confirmed.
+ */
+function EnterpriseEntitiesPanel({ user }: { user: SessionUser }) {
   const fetchRows = useCallback(async () => (await fetchAllEnterpriseEntities()).list, []);
+  // Activation is driven from this panel, outside MaintenancePage's own
+  // state; bumping the key remounts it so the list (and the 使用中 marker)
+  // reloads after a switch.
+  const [panelKey, setPanelKey] = useState(0);
+  const [activateTarget, setActivateTarget] = useState<EnterpriseEntity | null>(null);
+  const [confirmName, setConfirmName] = useState('');
+  const [activating, setActivating] = useState(false);
+
+  const closeActivate = () => {
+    setActivateTarget(null);
+    setConfirmName('');
+  };
+
+  const onConfirmActivate = async () => {
+    if (!activateTarget) return;
+    setActivating(true);
+    try {
+      const updated = await activateEnterpriseEntity(activateTarget.id, { confirmName });
+      void message.success(
+        `已启用主体「${updated.name}」，新建采购订单的买方抬头将随之切换`,
+      );
+      closeActivate();
+      setPanelKey((k) => k + 1);
+    } catch (err) {
+      void message.error(err instanceof Error ? err.message : '启用失败');
+    } finally {
+      setActivating(false);
+    }
+  };
+
   return (
-    <MaintenancePage<EnterpriseEntity, EnterpriseValues>
-      cardTitle="企业主体信息维护"
-      entityLabel="企业主体"
-      typeCode="enterprise"
-      user={user}
-      canCreate={hasPerm(user, 'enterprise:create')}
-      canUpdate={hasPerm(user, 'enterprise:update')}
-      fetchRows={fetchRows}
-      emptyValues={{ name: '', address: '', contactName: '', contactPhone: '', contactEmail: '', taxNo: '', isDefault: false }}
-      toValues={(r) => ({
-        name: r.name,
-        address: r.address ?? '',
-        contactName: r.contactName ?? '',
-        contactPhone: r.contactPhone ?? '',
-        contactEmail: r.contactEmail ?? '',
-        taxNo: r.taxNo ?? '',
-        isDefault: r.isDefault,
-      })}
-      renderFields={() => (
-        <>
-          <Form.Item label="名称" name="name" rules={[{ required: true }]}>
-            <Input />
-          </Form.Item>
-          <Form.Item label="地址" name="address">
-            <Input />
-          </Form.Item>
-          <Form.Item label="联系人" name="contactName">
-            <Input />
-          </Form.Item>
-          <Form.Item label="电话" name="contactPhone">
-            <Input />
-          </Form.Item>
-          <Form.Item label="邮箱" name="contactEmail">
-            <Input />
-          </Form.Item>
-          <Form.Item label="统一社会信用代码" name="taxNo">
-            <Input />
-          </Form.Item>
-          <Form.Item label="默认主体（采购订单买方抬头）" name="isDefault" valuePropName="checked">
-            <Switch />
-          </Form.Item>
-        </>
-      )}
-      onCreate={async (values) => {
-        const result = await createEnterpriseEntity({
-          ...values,
-          isDefault: values.isDefault ?? false,
-          quickCreate: false,
-          createdFrom: 'maintenance',
-        });
-        return result.alreadyExists ? `企业主体「${result.record.name}」已存在` : '企业主体已创建';
-      }}
-      onUpdate={async (id, values) => {
-        await updateEnterpriseEntity(id, { ...values, incomplete: false });
-      }}
-      onToggleStatus={async (row) => {
-        await updateEnterpriseEntity(row.id, { status: row.status === 'enabled' ? 'disabled' : 'enabled' });
-      }}
-      summarize={(r) => r.name}
-      summarizeValues={(v) => `名称：${v.name}`}
-      columns={[
-        { title: '名称', dataIndex: 'name', width: 220 },
-        { title: '地址', dataIndex: 'address', width: 260, render: (v: string | null) => v ?? '—' },
-        { title: '联系人', dataIndex: 'contactName', width: 110, render: (v: string | null) => v ?? '—' },
-        { title: '电话', dataIndex: 'contactPhone', width: 140, render: (v: string | null) => v ?? '—' },
-        { title: '税号', dataIndex: 'taxNo', width: 180, render: (v: string | null) => v ?? '—' },
-        {
-          title: '默认主体',
-          dataIndex: 'isDefault',
-          width: 100,
-          render: (v: boolean) => (v ? <Tag color="blue">默认主体</Tag> : '—'),
-        },
-        {
-          title: '标记',
-          width: 180,
-          ellipsis: false,
-          render: (_: unknown, r: EnterpriseEntity) => (
-            <RecordFlags incomplete={r.incomplete} createdFrom={r.createdFrom} />
-          ),
-        },
-        { title: '状态', dataIndex: 'status', width: 80, render: (v: string) => <StatusTag status={v} /> },
-      ]}
-    />
+    <>
+      <MaintenancePage<EnterpriseEntity, EnterpriseValues>
+        key={panelKey}
+        entityLabel="企业主体"
+        typeCode="enterprise"
+        user={user}
+        canCreate={hasPerm(user, 'enterprise:create')}
+        canUpdate={hasPerm(user, 'enterprise:update')}
+        fetchRows={fetchRows}
+        hideStatusToggle
+        renderEditingActions={(row) =>
+          row.isActive ? (
+            <Tag color="green">当前启用主体</Tag>
+          ) : (
+            <Button
+              onClick={() => {
+                setConfirmName('');
+                setActivateTarget(row);
+              }}
+            >
+              启用主体
+            </Button>
+          )
+        }
+        emptyValues={{ name: '', address: '', contactName: '', contactPhone: '', contactEmail: '', taxNo: '' }}
+        toValues={(r) => ({
+          name: r.name,
+          address: r.address ?? '',
+          contactName: r.contactName ?? '',
+          contactPhone: r.contactPhone ?? '',
+          contactEmail: r.contactEmail ?? '',
+          taxNo: r.taxNo ?? '',
+        })}
+        renderFields={() => (
+          <>
+            <Form.Item label="名称" name="name" rules={[{ required: true }]}>
+              <Input />
+            </Form.Item>
+            <Form.Item label="地址" name="address">
+              <Input />
+            </Form.Item>
+            <Form.Item label="联系人" name="contactName">
+              <Input />
+            </Form.Item>
+            <Form.Item label="电话" name="contactPhone">
+              <Input />
+            </Form.Item>
+            <Form.Item label="邮箱" name="contactEmail">
+              <Input />
+            </Form.Item>
+            <Form.Item label="统一社会信用代码" name="taxNo">
+              <Input />
+            </Form.Item>
+          </>
+        )}
+        onCreate={async (values) => {
+          const result = await createEnterpriseEntity({
+            ...values,
+            quickCreate: false,
+            createdFrom: 'maintenance',
+          });
+          return result.alreadyExists ? `企业主体「${result.record.name}」已存在` : '企业主体已创建';
+        }}
+        onUpdate={async (id, values) => {
+          await updateEnterpriseEntity(id, { ...values, incomplete: false });
+        }}
+        summarize={(r) => r.name}
+        summarizeValues={(v) => `名称：${v.name}`}
+        columns={[
+          { title: '名称', dataIndex: 'name', width: 220 },
+          { title: '地址', dataIndex: 'address', width: 260, render: (v: string | null) => v ?? '—' },
+          { title: '联系人', dataIndex: 'contactName', width: 110, render: (v: string | null) => v ?? '—' },
+          { title: '电话', dataIndex: 'contactPhone', width: 140, render: (v: string | null) => v ?? '—' },
+          { title: '税号', dataIndex: 'taxNo', width: 180, render: (v: string | null) => v ?? '—' },
+          {
+            title: '当前启用',
+            dataIndex: 'isActive',
+            width: 100,
+            render: (v: boolean) => (v ? <Tag color="green">使用中</Tag> : '—'),
+          },
+          {
+            title: '标记',
+            width: 180,
+            ellipsis: false,
+            render: (_: unknown, r: EnterpriseEntity) => (
+              <RecordFlags incomplete={r.incomplete} createdFrom={r.createdFrom} />
+            ),
+          },
+          { title: '状态', dataIndex: 'status', width: 80, render: (v: string) => <StatusTag status={v} /> },
+        ]}
+      />
+      <Modal
+        title="启用企业主体"
+        open={activateTarget !== null}
+        onCancel={closeActivate}
+        onOk={() => void onConfirmActivate()}
+        okText="确认启用"
+        cancelText="取消"
+        confirmLoading={activating}
+        okButtonProps={{
+          disabled: !activateTarget || confirmName.trim() !== activateTarget.name,
+        }}
+      >
+        {activateTarget && (
+          <Space direction="vertical" size={8} style={{ width: '100%' }}>
+            <Paragraph>
+              启用后，「{activateTarget.name}」将成为唯一可用主体，新建采购订单的买方抬头将随之切换为该主体；当前启用的主体会自动停用。此操作立即生效。
+            </Paragraph>
+            <Text>请输入该主体全称以确认启用：</Text>
+            <Input
+              value={confirmName}
+              onChange={(e) => setConfirmName(e.target.value)}
+              placeholder={activateTarget.name}
+              autoFocus
+            />
+          </Space>
+        )}
+      </Modal>
+    </>
+  );
+}
+
+/**
+ * 企业主体信息维护 (design 2026-12-11 #3): the page hosts both the
+ * enterprise entities themselves and the 收货仓库 maintenance as tabs —
+ * warehouses belong to the buyer side of the house, so they live here
+ * rather than under their own menu entry.
+ */
+export function EnterprisesPage({ user }: { user: SessionUser }) {
+  return (
+    <Card title="企业主体信息维护">
+      <Tabs
+        items={[
+          {
+            key: 'entities',
+            label: '企业主体',
+            children: <EnterpriseEntitiesPanel user={user} />,
+          },
+          {
+            key: 'warehouses',
+            label: '收货仓库',
+            children: <WarehousesPage user={user} embedded />,
+          },
+        ]}
+      />
+    </Card>
   );
 }
 
@@ -688,7 +809,8 @@ interface BillingValues {
   /** `${ownerKind}:${ownerId}` — one grouped select for both owner kinds. */
   ownerRef: string;
   title: string;
-  taxNo?: string;
+  /** 纳税人识别号：必填 (design 2026-12-11), enforced by form rule + API schema. */
+  taxNo: string;
   address?: string;
   phone?: string;
   bankName?: string;
@@ -777,7 +899,7 @@ export function BillingPage({ user }: { user: SessionUser }) {
           <Form.Item label="开票抬头" name="title" rules={[{ required: true }]}>
             <Input />
           </Form.Item>
-          <Form.Item label="纳税人识别号" name="taxNo">
+          <Form.Item label="纳税人识别号" name="taxNo" rules={[{ required: true }]}>
             <Input />
           </Form.Item>
           <Form.Item label="发票类型" name="invoiceType" rules={[{ required: true }]}>

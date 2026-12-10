@@ -301,10 +301,11 @@ export class PurchaseOrdersService {
     const sellerCompanyName = parsed.sellerCompanyName ?? supplier?.name ?? null;
     const deliveryAddress = parsed.deliveryWarehouseAddress ?? warehouse?.address ?? null;
 
-    // Buyer letterhead (design 2026-12-10): the maintained default
-    // enterprise entity wins over the hardcoded BUYER_DEFAULT constant,
-    // which remains the fallback when no enabled default entity exists.
-    const defaultEntity = await this.db.queryOne<{
+    // Buyer letterhead (design 2026-12-10, activation model 2026-12-11):
+    // the single active （可用） enterprise entity wins over the hardcoded
+    // BUYER_DEFAULT constant, which remains the fallback when no entity
+    // has been activated yet.
+    const activeEntity = await this.db.queryOne<{
       name: string;
       address: string | null;
       contact_name: string | null;
@@ -313,15 +314,15 @@ export class PurchaseOrdersService {
     }>(
       `SELECT name, address, contact_name, contact_phone, contact_email
        FROM enterprise_entities
-       WHERE is_default AND status = 'enabled' AND deleted_at IS NULL
+       WHERE is_active AND deleted_at IS NULL
        ORDER BY created_at LIMIT 1`,
     );
     const buyerFallback = {
-      companyName: defaultEntity?.name ?? BUYER_DEFAULT.buyerCompanyName,
-      address: defaultEntity?.address ?? BUYER_DEFAULT.buyerAddress,
-      contactName: defaultEntity?.contact_name ?? BUYER_DEFAULT.buyerContactName,
-      contactPhone: defaultEntity?.contact_phone ?? BUYER_DEFAULT.buyerContactPhone,
-      contactEmail: defaultEntity?.contact_email ?? BUYER_DEFAULT.buyerContactEmail,
+      companyName: activeEntity?.name ?? BUYER_DEFAULT.buyerCompanyName,
+      address: activeEntity?.address ?? BUYER_DEFAULT.buyerAddress,
+      contactName: activeEntity?.contact_name ?? BUYER_DEFAULT.buyerContactName,
+      contactPhone: activeEntity?.contact_phone ?? BUYER_DEFAULT.buyerContactPhone,
+      contactEmail: activeEntity?.contact_email ?? BUYER_DEFAULT.buyerContactEmail,
     };
 
     // Line amounts are recomputed server-side from quantity × price.

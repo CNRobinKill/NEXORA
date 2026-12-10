@@ -14,6 +14,7 @@ import {
   PERMISSIONS,
   type ApprovePurchaseRequisitionRequest,
   type AvailablePrLine,
+  type ActivateEnterpriseEntityRequest,
   type BillingProfile,
   type CreateArchiveResult,
   type CreateBillingProfileRequest,
@@ -311,6 +312,21 @@ export class EnterpriseEntitiesController {
     @Body() body: UpdateEnterpriseEntityRequest,
   ): Promise<EnterpriseEntity> {
     return this.masterDataService.updateEnterpriseEntity(id, body, req.user.id);
+  }
+
+  /**
+   * Switch the single active （可用） enterprise entity (design 2026-12-11).
+   * Guarded by enterprise:update; the service additionally requires the
+   * body's confirmName to match the entity's full name exactly.
+   */
+  @Post(':id/activate')
+  @RequirePermissions(PERMISSIONS.ENTERPRISE_UPDATE)
+  async activate(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: ActivateEnterpriseEntityRequest,
+  ): Promise<EnterpriseEntity> {
+    return this.masterDataService.activateEnterpriseEntity(id, body, req.user.id);
   }
 }
 

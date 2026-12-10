@@ -36,6 +36,7 @@ import {
   cancelPurchaseOrder,
   createPurchaseOrder,
   downloadPurchaseOrderPdf,
+  fetchAllEnterpriseEntities,
   fetchAvailablePrLines,
   fetchProducts,
   fetchPurchaseOrder,
@@ -315,6 +316,12 @@ function PurchaseOrderCreatePage({
   const [warehouseId, setWarehouseId] = useState<string | undefined>(undefined);
   const [delivery, setDelivery] = useState({ address: '', company: '', name: '', phone: '' });
 
+  // Buyer letterhead (design 2026-12-11 #4): the card title names the
+  // currently active （可用） enterprise entity, mirroring what the API
+  // will snapshot as the buyer; falls back to the generic 企业抬头 label
+  // when no entity is active (or the list cannot be loaded).
+  const [activeEntityName, setActiveEntityName] = useState<string | null>(null);
+
   const [items, setItems] = useState<ItemDraft[]>([]);
   // TableEditor pattern (design 2026-12-06 §1): inputs live in the editor
   // area above the read-only items table; the draft is the editor's model.
@@ -326,6 +333,9 @@ function PurchaseOrderCreatePage({
   useEffect(() => {
     fetchProducts().then((d) => setProducts(d.list)).catch(() => undefined);
     fetchAvailablePrLines().then(setAvailableLines).catch(() => undefined);
+    fetchAllEnterpriseEntities()
+      .then((d) => setActiveEntityName(d.list.find((e) => e.isActive)?.name ?? null))
+      .catch(() => undefined);
   }, []);
 
   const onSelectSupplier = (id: string | undefined, record?: unknown) => {
@@ -661,7 +671,10 @@ function PurchaseOrderCreatePage({
           </CollapsibleCard>
         </Col>
         <Col xs={24} lg={12}>
-          <CollapsibleCard title="买方信息（企业抬头）" style={{ height: '100%' }}>
+          <CollapsibleCard
+            title={activeEntityName ? `买方信息（${activeEntityName}）` : '买方信息（企业抬头）'}
+            style={{ height: '100%' }}
+          >
             <Form layout="vertical">
               <Form.Item label="收货仓库（常用仓库）" required>
                 <ArchiveSelect
