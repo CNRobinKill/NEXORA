@@ -11,6 +11,7 @@ import { MasterDataModule } from './master-data/master-data.module';
 import { PurchaseModule } from './purchase/purchase.module';
 import { AuditModule } from './audit/audit.module';
 import { FoundationModule } from './foundation/foundation.module';
+import { InventoryModule } from './inventory/inventory.module';
 
 @Module({
   imports: [
@@ -21,6 +22,7 @@ import { FoundationModule } from './foundation/foundation.module';
     PurchaseModule,
     AuditModule,
     FoundationModule,
+    InventoryModule,
   ],
   providers: [
     // Design §2: wrap every successful response in { code, data, message }.

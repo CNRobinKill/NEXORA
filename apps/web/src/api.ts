@@ -784,3 +784,176 @@ export async function fetchAttachments(
   const q = bizId ? `?bizType=${bizType}&bizId=${bizId}` : `?bizType=${bizType}`;
   return apiFetch<AttachmentView[]>(`/api/v1/attachments${q}`);
 }
+
+// ---------- Standard version batch 2: lots & inventory ----------
+
+export interface LotView {
+  id: string;
+  lotNo: string;
+  materialId: string;
+  materialCode: string | null;
+  materialName: string | null;
+  sourceType: string;
+  sourceDocNo: string | null;
+  supplierId: string | null;
+  supplierBatchNo: string | null;
+  productionDate: string | null;
+  expiryDate: string | null;
+  retestDate: string | null;
+  qcStatus: string;
+  lotStatus: string;
+  qtyOnHand: string;
+  createdAt: string;
+}
+
+export interface BalanceView {
+  id: string;
+  warehouseId: string;
+  warehouseName: string | null;
+  materialId: string;
+  materialCode: string | null;
+  materialName: string | null;
+  lotId: string | null;
+  lotNo: string | null;
+  expiryDate: string | null;
+  stockStatus: string;
+  qtyOnHand: string;
+  qtyReserved: string;
+  qtyAvailable: string;
+  uom: string;
+}
+
+export interface TxnView {
+  id: string;
+  txnNo: string;
+  txnType: string;
+  materialId: string;
+  materialCode: string | null;
+  lotId: string | null;
+  lotNo: string | null;
+  qty: string;
+  uom: string;
+  sourceDocType: string | null;
+  sourceDocNo: string | null;
+  createdAt: string;
+}
+
+export async function fetchLots(params = ''): Promise<Paginated<LotView>> {
+  return apiFetch<Paginated<LotView>>(`/api/v1/lots?page=1&pageSize=100${params}`);
+}
+
+export async function createLot(input: Record<string, unknown>): Promise<LotView> {
+  return apiFetch<LotView>('/api/v1/lots', { method: 'POST', body: JSON.stringify(input) });
+}
+
+export async function updateLot(
+  id: string,
+  input: Record<string, unknown>,
+): Promise<LotView> {
+  return apiFetch<LotView>(`/api/v1/lots/${id}`, {
+    method: 'PUT',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function fetchBalances(params = ''): Promise<Paginated<BalanceView>> {
+  return apiFetch<Paginated<BalanceView>>(
+    `/api/v1/inventory/balances?page=1&pageSize=100${params}`,
+  );
+}
+
+export async function fetchTransactions(params = ''): Promise<Paginated<TxnView>> {
+  return apiFetch<Paginated<TxnView>>(
+    `/api/v1/inventory/transactions?page=1&pageSize=100${params}`,
+  );
+}
+
+export async function adjustStock(input: Record<string, unknown>): Promise<{ txnNo: string }> {
+  return apiFetch<{ txnNo: string }>('/api/v1/inventory/adjust', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export interface TransferView {
+  id: string;
+  transferNo: string;
+  fromWarehouseId: string;
+  toWarehouseId: string;
+  transferDate: string;
+  status: string;
+  remarks: string | null;
+  items: {
+    id: string;
+    materialId: string;
+    materialCode: string | null;
+    lotId: string | null;
+    lotNo: string | null;
+    qty: string;
+    uom: string;
+  }[];
+}
+
+export async function fetchTransfers(): Promise<Paginated<TransferView>> {
+  return apiFetch<Paginated<TransferView>>('/api/v1/transfer-orders?page=1&pageSize=50');
+}
+
+export async function createTransfer(
+  input: Record<string, unknown>,
+): Promise<TransferView> {
+  return apiFetch<TransferView>('/api/v1/transfer-orders', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function confirmTransfer(id: string): Promise<TransferView> {
+  return apiFetch<TransferView>(`/api/v1/transfer-orders/${id}/confirm`, { method: 'POST' });
+}
+
+export interface StockCountView {
+  id: string;
+  countNo: string;
+  warehouseId: string;
+  countDate: string;
+  status: string;
+  remarks: string | null;
+  items: {
+    id: string;
+    materialId: string;
+    materialCode: string | null;
+    lotId: string | null;
+    lotNo: string | null;
+    bookQty: string;
+    actualQty: string | null;
+    diffQty: string | null;
+    diffReason: string | null;
+  }[];
+}
+
+export async function fetchStockCounts(): Promise<Paginated<StockCountView>> {
+  return apiFetch<Paginated<StockCountView>>('/api/v1/stock-counts?page=1&pageSize=50');
+}
+
+export async function createStockCount(
+  input: Record<string, unknown>,
+): Promise<StockCountView> {
+  return apiFetch<StockCountView>('/api/v1/stock-counts', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function fetchStockCount(id: string): Promise<StockCountView> {
+  return apiFetch<StockCountView>(`/api/v1/stock-counts/${id}`);
+}
+
+export async function submitStockCount(
+  id: string,
+  items: { itemId: string; actualQty: string; diffReason?: string | null }[],
+): Promise<StockCountView> {
+  return apiFetch<StockCountView>(`/api/v1/stock-counts/${id}/submit`, {
+    method: 'POST',
+    body: JSON.stringify({ items }),
+  });
+}

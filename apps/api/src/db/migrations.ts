@@ -656,4 +656,163 @@ INSERT INTO numbering_rules (doc_type, prefix, seq_length, description) VALUES
 ON CONFLICT (doc_type) DO NOTHING;
 `,
   },
+  {
+    // Standard version batch 2 (design §5): lot master, append-only stock
+    // transactions with reversal links, balances keyed by
+    // plant/warehouse/location/material/lot/stock_status, reservations,
+    // transfer orders and stock counts (differences post as transactions,
+    // never as direct balance edits).
+    id: '0008_inventory_lots',
+    sql: /* sql */ `
+CREATE TABLE IF NOT EXISTS lots (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  lot_no TEXT NOT NULL UNIQUE,
+  material_id UUID NOT NULL REFERENCES materials(id),
+  source_type TEXT NOT NULL DEFAULT 'opening',
+  source_doc_no TEXT,
+  supplier_id UUID REFERENCES suppliers(id),
+  supplier_batch_no TEXT,
+  manufacturer_id UUID REFERENCES manufacturers(id),
+  production_date DATE,
+  expiry_date DATE,
+  retest_date DATE,
+  opened_at TIMESTAMPTZ,
+  opened_expiry TIMESTAMPTZ,
+  storage_condition TEXT,
+  qc_status TEXT NOT NULL DEFAULT 'passed'
+    CHECK (qc_status IN ('pending', 'passed', 'frozen', 'concession', 'rejected')),
+  lot_status TEXT NOT NULL DEFAULT 'normal'
+    CHECK (lot_status IN ('normal', 'depleted', 'expired_frozen', 'scrapped')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deleted_at TIMESTAMPTZ,
+  created_by UUID
+);
+CREATE INDEX IF NOT EXISTS idx_lots_material ON lots (material_id, qc_status);
+CREATE INDEX IF NOT EXISTS idx_lots_expiry ON lots (expiry_date) WHERE deleted_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS inventory_transactions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  txn_no TEXT NOT NULL UNIQUE,
+  txn_type TEXT NOT NULL CHECK (txn_type IN (
+    'opening', 'purchase_in', 'production_issue', 'production_return',
+    'finished_in', 'sales_out', 'transfer_out', 'transfer_in',
+    'count_gain', 'count_loss', 'purchase_return_out', 'sales_return_in',
+    'scrap', 'adjustment', 'reversal'
+  )),
+  material_id UUID NOT NULL REFERENCES materials(id),
+  lot_id UUID REFERENCES lots(id),
+  plant_id UUID REFERENCES plants(id),
+  warehouse_id UUID NOT NULL REFERENCES delivery_warehouses(id),
+  location_id UUID REFERENCES locations(id),
+  qty NUMERIC(18,4) NOT NULL,
+  uom TEXT NOT NULL,
+  source_doc_type TEXT,
+  source_doc_no TEXT,
+  source_line_id UUID,
+  reversal_of_id UUID REFERENCES inventory_transactions(id),
+  remarks TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  created_by UUID
+);
+CREATE INDEX IF NOT EXISTS idx_inv_txn_material ON inventory_transactions (material_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_inv_txn_lot ON inventory_transactions (lot_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_inv_txn_source ON inventory_transactions (source_doc_type, source_doc_no);
+
+CREATE TABLE IF NOT EXISTS inventory_balances (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  plant_id UUID REFERENCES plants(id),
+  warehouse_id UUID NOT NULL REFERENCES delivery_warehouses(id),
+  location_id UUID REFERENCES locations(id),
+  material_id UUID NOT NULL REFERENCES materials(id),
+  lot_id UUID REFERENCES lots(id),
+  stock_status TEXT NOT NULL DEFAULT 'available'
+    CHECK (stock_status IN ('available', 'pending_inspection', 'frozen')),
+  qty_on_hand NUMERIC(18,4) NOT NULL DEFAULT 0,
+  qty_reserved NUMERIC(18,4) NOT NULL DEFAULT 0,
+  uom TEXT NOT NULL,
+  dim_key TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_inv_balances_dim ON inventory_balances (dim_key);
+CREATE INDEX IF NOT EXISTS idx_inv_balances_material ON inventory_balances (material_id, warehouse_id);
+
+CREATE TABLE IF NOT EXISTS inventory_reservations (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  material_id UUID NOT NULL REFERENCES materials(id),
+  lot_id UUID REFERENCES lots(id),
+  warehouse_id UUID NOT NULL REFERENCES delivery_warehouses(id),
+  qty NUMERIC(18,4) NOT NULL,
+  source_doc_type TEXT,
+  source_doc_id UUID,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'issued', 'released')),
+  expires_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  created_by UUID
+);
+CREATE INDEX IF NOT EXISTS idx_inv_resv_lot ON inventory_reservations (lot_id, status);
+
+CREATE TABLE IF NOT EXISTS transfer_orders (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  transfer_no TEXT NOT NULL UNIQUE,
+  from_warehouse_id UUID NOT NULL REFERENCES delivery_warehouses(id),
+  to_warehouse_id UUID NOT NULL REFERENCES delivery_warehouses(id),
+  transfer_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'completed', 'cancelled')),
+  remarks TEXT,
+  idempotency_key TEXT UNIQUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deleted_at TIMESTAMPTZ,
+  created_by UUID
+);
+
+CREATE TABLE IF NOT EXISTS transfer_order_items (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  transfer_order_id UUID NOT NULL REFERENCES transfer_orders(id) ON DELETE CASCADE,
+  line_no INTEGER NOT NULL,
+  material_id UUID NOT NULL REFERENCES materials(id),
+  material_code TEXT,
+  lot_id UUID REFERENCES lots(id),
+  qty NUMERIC(18,4) NOT NULL,
+  uom TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (transfer_order_id, line_no)
+);
+
+CREATE TABLE IF NOT EXISTS stock_counts (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  count_no TEXT NOT NULL UNIQUE,
+  warehouse_id UUID NOT NULL REFERENCES delivery_warehouses(id),
+  count_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  status TEXT NOT NULL DEFAULT 'counting' CHECK (status IN ('counting', 'posted', 'cancelled')),
+  remarks TEXT,
+  idempotency_key TEXT UNIQUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deleted_at TIMESTAMPTZ,
+  created_by UUID
+);
+
+CREATE TABLE IF NOT EXISTS stock_count_items (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  stock_count_id UUID NOT NULL REFERENCES stock_counts(id) ON DELETE CASCADE,
+  material_id UUID NOT NULL REFERENCES materials(id),
+  material_code TEXT,
+  lot_id UUID REFERENCES lots(id),
+  book_qty NUMERIC(18,4) NOT NULL DEFAULT 0,
+  actual_qty NUMERIC(18,4),
+  diff_qty NUMERIC(18,4),
+  diff_reason TEXT,
+  uom TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+INSERT INTO numbering_rules (doc_type, prefix, seq_length, description) VALUES
+  ('stock_txn', 'TXN', 4, '库存流水号')
+ON CONFLICT (doc_type) DO NOTHING;
+`,
+  },
 ];
