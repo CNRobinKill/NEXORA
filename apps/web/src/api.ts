@@ -1383,3 +1383,127 @@ export async function fetchWhereUsed(
 ): Promise<Array<Record<string, unknown>>> {
   return apiFetch(`/api/v1/lots/${lotId}/where-used`);
 }
+
+// ---------- Standard version batch 5: quality ----------
+
+export interface InspectionStandardView {
+  id: string;
+  standardNo: string;
+  name: string;
+  inspectionType: string;
+  category: string | null;
+  status: string;
+  items: Array<Record<string, unknown>>;
+}
+
+export async function fetchInspectionStandards(): Promise<InspectionStandardView[]> {
+  return apiFetch<InspectionStandardView[]>('/api/v1/inspection-standards');
+}
+
+export async function createInspectionStandard(
+  input: Record<string, unknown>,
+): Promise<InspectionStandardView> {
+  return apiFetch<InspectionStandardView>('/api/v1/inspection-standards', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export interface InspectionOrderView {
+  id: string;
+  inspNo: string;
+  inspectionType: string;
+  materialCode: string | null;
+  lotNo: string | null;
+  status: string;
+  conclusion: string | null;
+  results: Array<Record<string, unknown>>;
+}
+
+export async function fetchInspectionOrders(): Promise<InspectionOrderView[]> {
+  return apiFetch<InspectionOrderView[]>('/api/v1/inspection-orders');
+}
+
+export async function createInspectionOrder(
+  input: Record<string, unknown>,
+): Promise<InspectionOrderView> {
+  return apiFetch<InspectionOrderView>('/api/v1/inspection-orders', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function submitInspectionResults(
+  id: string,
+  input: Record<string, unknown>,
+): Promise<InspectionOrderView> {
+  return apiFetch<InspectionOrderView>(`/api/v1/inspection-orders/${id}/results`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function approveInspectionOrder(
+  id: string,
+): Promise<InspectionOrderView> {
+  return apiFetch<InspectionOrderView>(`/api/v1/inspection-orders/${id}/approve`, {
+    method: 'POST',
+  });
+}
+
+export async function fetchNcrs(): Promise<Array<Record<string, unknown>>> {
+  return apiFetch('/api/v1/ncr-records');
+}
+
+export async function createNcr(
+  input: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  return apiFetch('/api/v1/ncr-records', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function fetchRetests(): Promise<Array<Record<string, unknown>>> {
+  return apiFetch('/api/v1/retest-requests');
+}
+
+export async function createRetest(
+  input: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  return apiFetch('/api/v1/retest-requests', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function approveRetest(
+  id: string,
+  newExpiryDate: string,
+): Promise<Record<string, unknown>> {
+  return apiFetch(`/api/v1/retest-requests/${id}/approve`, {
+    method: 'POST',
+    body: JSON.stringify({ newExpiryDate }),
+  });
+}
+
+export async function freezeExpiredLots(): Promise<{ frozen: number }> {
+  return apiFetch('/api/v1/quality/freeze-expired', { method: 'POST' });
+}
+
+export async function fetchCoas(): Promise<Array<Record<string, unknown>>> {
+  return apiFetch('/api/v1/coa-records');
+}
+
+export async function createCoa(
+  input: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  return apiFetch('/api/v1/coa-records', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function downloadCoaPdf(id: string, coaNo: string): Promise<void> {
+  return downloadFile(`/api/v1/coa-records/${id}/pdf`, `${coaNo}.pdf`);
+}

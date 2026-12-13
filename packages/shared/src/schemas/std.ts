@@ -827,3 +827,180 @@ export interface GenealogyEntry {
   moNo: string | null;
   qtyConsumed: string;
 }
+
+// ---------- Batch 5: quality ----------
+
+export interface InspectionStandard {
+  id: string;
+  standardNo: string;
+  name: string;
+  scopeType: string;
+  materialId: string | null;
+  category: string | null;
+  inspectionType: string;
+  methodDefault: string;
+  version: string;
+  status: string;
+  items: InspectionStandardItem[];
+}
+export interface InspectionStandardItem {
+  id: string;
+  itemCode: string;
+  itemName: string;
+  unit: string | null;
+  specMin: string | null;
+  specMax: string | null;
+  targetValue: string | null;
+  testFrequency: string;
+  method: string | null;
+  isRequired: boolean;
+}
+
+export const inspectionStandardItemInputSchema = z.object({
+  itemCode: z.string().trim().min(1).max(64),
+  itemName: z.string().trim().min(1).max(128),
+  unit: optText,
+  specMin: optQty,
+  specMax: optQty,
+  targetValue: optQty,
+  testFrequency: z.string().trim().max(32).default('per_lot'),
+  method: optText,
+  isRequired: z.boolean().default(true),
+});
+export type InspectionStandardItemInput = z.infer<
+  typeof inspectionStandardItemInputSchema
+>;
+
+export const createInspectionStandardRequestSchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  scopeType: z.enum(['material', 'category']).default('category'),
+  materialId: uuid.optional().nullable(),
+  category: optText,
+  inspectionType: z.enum(['incoming', 'process', 'finished']),
+  methodDefault: z.string().trim().max(64).default('IPC-TM-650'),
+  version: z.string().trim().max(16).default('A'),
+  items: z.array(inspectionStandardItemInputSchema).default([]),
+});
+export type CreateInspectionStandardRequest = z.infer<
+  typeof createInspectionStandardRequestSchema
+>;
+
+export interface InspectionOrder {
+  id: string;
+  inspNo: string;
+  inspectionType: string;
+  sourceType: string | null;
+  sourceId: string | null;
+  materialId: string;
+  materialCode: string | null;
+  lotId: string | null;
+  lotNo: string | null;
+  standardId: string | null;
+  sampleQty: string | null;
+  status: string;
+  conclusion: string | null;
+  inspectorId: string | null;
+  results: InspectionResult[];
+  createdAt: string;
+}
+export interface InspectionResult {
+  id: string;
+  itemCode: string;
+  itemName: string;
+  measuredValue: string | null;
+  unit: string | null;
+  specMin: string | null;
+  specMax: string | null;
+  result: string | null;
+  method: string | null;
+}
+
+export const createInspectionOrderRequestSchema = z.object({
+  inspectionType: z.enum(['incoming', 'process', 'finished', 'retest']),
+  sourceType: optText,
+  sourceId: uuid.optional().nullable(),
+  materialId: uuid,
+  lotId: uuid.optional().nullable(),
+  standardId: uuid.optional().nullable(),
+  sampleQty: optQty,
+});
+export type CreateInspectionOrderRequest = z.infer<
+  typeof createInspectionOrderRequestSchema
+>;
+
+export const submitInspectionResultsRequestSchema = z.object({
+  conclusion: z.enum(['passed', 'concession', 'rejected']),
+  results: z.array(
+    z.object({
+      itemCode: z.string().trim().min(1).max(64),
+      measuredValue: optQty,
+    }),
+  ),
+});
+export type SubmitInspectionResultsRequest = z.infer<
+  typeof submitInspectionResultsRequestSchema
+>;
+
+export interface NcrRecord {
+  id: string;
+  ncrNo: string;
+  inspectionOrderId: string | null;
+  lotId: string | null;
+  materialId: string | null;
+  defectDescription: string;
+  disposition: string | null;
+  status: string;
+  createdAt: string;
+}
+
+export const createNcrRequestSchema = z.object({
+  inspectionOrderId: uuid.optional().nullable(),
+  lotId: uuid.optional().nullable(),
+  materialId: uuid.optional().nullable(),
+  defectDescription: z.string().trim().min(1).max(1000),
+  disposition: z
+    .enum(['return', 'scrap', 'rework', 'concession'])
+    .optional()
+    .nullable(),
+});
+export type CreateNcrRequest = z.infer<typeof createNcrRequestSchema>;
+
+export interface RetestRequest {
+  id: string;
+  lotId: string;
+  lotNo: string | null;
+  reason: string | null;
+  status: string;
+  inspectionOrderId: string | null;
+  newExpiryDate: string | null;
+  createdAt: string;
+}
+
+export const createRetestRequestSchema = z.object({
+  lotId: uuid,
+  reason: optText,
+});
+export type CreateRetestRequest = z.infer<typeof createRetestRequestSchema>;
+
+export const approveRetestRequestSchema = z.object({
+  newExpiryDate: z.string().min(1),
+});
+export type ApproveRetestRequest = z.infer<typeof approveRetestRequestSchema>;
+
+export interface CoaRecord {
+  id: string;
+  coaNo: string;
+  lotId: string;
+  lotNo: string | null;
+  materialId: string;
+  inspectionOrderId: string | null;
+  deliveryNoteId: string | null;
+  createdAt: string;
+}
+
+export const createCoaRequestSchema = z.object({
+  lotId: uuid,
+  inspectionOrderId: uuid.optional().nullable(),
+  deliveryNoteId: uuid.optional().nullable(),
+});
+export type CreateCoaRequest = z.infer<typeof createCoaRequestSchema>;

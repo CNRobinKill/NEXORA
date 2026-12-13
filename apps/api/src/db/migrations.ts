@@ -1239,4 +1239,155 @@ INSERT INTO numbering_rules (doc_type, prefix, description) VALUES
 ON CONFLICT (doc_type) DO NOTHING;
 `,
   },
+  {
+    // Standard version batch 5 (design §7): inspection standards (wide
+    // attribute table converted to seeded line items; Dk/Df dual
+    // frequency 1GHz mainstream / 10GHz for low-loss Df<=0.010, method
+    // default IPC-TM-650), inspection orders + results (incoming links
+    // goods receipts, process/finished link work orders, retest links
+    // lots), NCR, retest requests (pass restores lot with a new expiry),
+    // COA records assembled from inspection results.
+    id: '0011_quality',
+    sql: /* sql */ `
+CREATE TABLE IF NOT EXISTS inspection_standards (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  standard_no TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  scope_type TEXT NOT NULL DEFAULT 'category' CHECK (scope_type IN ('material', 'category')),
+  material_id UUID REFERENCES materials(id),
+  category TEXT,
+  inspection_type TEXT NOT NULL CHECK (inspection_type IN ('incoming', 'process', 'finished')),
+  method_default TEXT NOT NULL DEFAULT 'IPC-TM-650',
+  version TEXT NOT NULL DEFAULT 'A',
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled')),
+  idempotency_key TEXT UNIQUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deleted_at TIMESTAMPTZ,
+  created_by UUID
+);
+
+CREATE TABLE IF NOT EXISTS inspection_standard_items (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  standard_id UUID NOT NULL REFERENCES inspection_standards(id) ON DELETE CASCADE,
+  item_code TEXT NOT NULL,
+  item_name TEXT NOT NULL,
+  unit TEXT,
+  spec_min NUMERIC(18,6),
+  spec_max NUMERIC(18,6),
+  target_value NUMERIC(18,6),
+  test_frequency TEXT NOT NULL DEFAULT 'per_lot',
+  method TEXT,
+  is_required BOOLEAN NOT NULL DEFAULT true,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (standard_id, item_code)
+);
+
+CREATE TABLE IF NOT EXISTS inspection_orders (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  insp_no TEXT NOT NULL UNIQUE,
+  inspection_type TEXT NOT NULL CHECK (inspection_type IN ('incoming', 'process', 'finished', 'retest')),
+  source_type TEXT,
+  source_id UUID,
+  material_id UUID NOT NULL REFERENCES materials(id),
+  lot_id UUID REFERENCES lots(id),
+  standard_id UUID REFERENCES inspection_standards(id),
+  sample_qty NUMERIC(18,4),
+  inspector_id UUID,
+  status TEXT NOT NULL DEFAULT 'draft'
+    CHECK (status IN ('draft', 'in_progress', 'submitted', 'approved', 'closed')),
+  conclusion TEXT CHECK (conclusion IN ('passed', 'concession', 'rejected')),
+  idempotency_key TEXT UNIQUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  created_by UUID
+);
+CREATE INDEX IF NOT EXISTS idx_insp_orders_lot ON inspection_orders (lot_id);
+
+CREATE TABLE IF NOT EXISTS inspection_results (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  order_id UUID NOT NULL REFERENCES inspection_orders(id) ON DELETE CASCADE,
+  item_code TEXT NOT NULL,
+  item_name TEXT NOT NULL,
+  measured_value NUMERIC(18,6),
+  unit TEXT,
+  spec_min NUMERIC(18,6),
+  spec_max NUMERIC(18,6),
+  result TEXT CHECK (result IN ('pass', 'fail')),
+  method TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (order_id, item_code)
+);
+
+CREATE TABLE IF NOT EXISTS ncr_records (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  ncr_no TEXT NOT NULL UNIQUE,
+  inspection_order_id UUID REFERENCES inspection_orders(id),
+  lot_id UUID REFERENCES lots(id),
+  material_id UUID REFERENCES materials(id),
+  defect_description TEXT NOT NULL,
+  disposition TEXT CHECK (disposition IN ('return', 'scrap', 'rework', 'concession')),
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  created_by UUID
+);
+
+CREATE TABLE IF NOT EXISTS retest_requests (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  lot_id UUID NOT NULL REFERENCES lots(id),
+  reason TEXT,
+  status TEXT NOT NULL DEFAULT 'pending'
+    CHECK (status IN ('pending', 'approved', 'rejected')),
+  inspection_order_id UUID REFERENCES inspection_orders(id),
+  new_expiry_date DATE,
+  approved_by UUID,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  created_by UUID
+);
+
+CREATE TABLE IF NOT EXISTS coa_records (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  coa_no TEXT NOT NULL UNIQUE,
+  lot_id UUID NOT NULL REFERENCES lots(id),
+  material_id UUID NOT NULL REFERENCES materials(id),
+  inspection_order_id UUID REFERENCES inspection_orders(id),
+  delivery_note_id UUID,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  created_by UUID
+);
+
+INSERT INTO numbering_rules (doc_type, prefix, description) VALUES
+  ('inspection', 'QC', '检验单号'),
+  ('ncr', 'NCR', '不合格处理单号'),
+  ('coa', 'COA', 'COA 报告编号'),
+  ('inspection_standard', 'QSTD', '检验标准编号')
+ON CONFLICT (doc_type) DO NOTHING;
+
+-- Seeded PP finished-goods standard: the design's wide indicator table
+-- converted to line items. Dk/Df: 1GHz primary for mainstream FR-4/PP;
+-- 10GHz items included for low-loss grades (Df<=0.010 keeps 1GHz too).
+INSERT INTO inspection_standards (standard_no, name, scope_type, category, inspection_type, method_default, version)
+VALUES ('QSTD-SEED-PP-FIN', 'PP 成品检验标准（种子）', 'category', 'PP', 'finished', 'IPC-TM-650', 'A')
+ON CONFLICT (standard_no) DO NOTHING;
+
+INSERT INTO inspection_standard_items (standard_id, item_code, item_name, unit, spec_min, spec_max, test_frequency, method)
+SELECT s.id, v.item_code, v.item_name, v.unit, v.spec_min, v.spec_max, v.test_frequency, 'IPC-TM-650'
+FROM inspection_standards s
+JOIN (VALUES
+  ('thickness', '厚度', 'mm', 0.090, 0.110, 'per_lot'),
+  ('rc', '树脂含量 RC', '%', 45, 55, 'per_lot'),
+  ('gel_time', '凝胶时间', 's', 100, 160, 'per_lot'),
+  ('volatile_content', '挥发份', '%', NULL, 0.50, 'per_lot'),
+  ('resin_flow', '树脂流动度', '%', 15, 30, 'per_lot'),
+  ('tg', '玻璃化温度 Tg', '℃', 140, NULL, 'periodic'),
+  ('dk_1ghz', '介电常数 Dk @1GHz', '', 4.20, 4.60, 'periodic'),
+  ('df_1ghz', '损耗因子 Df @1GHz', '', NULL, 0.020, 'periodic'),
+  ('dk_10ghz', '介电常数 Dk @10GHz（低损耗牌号）', '', 3.80, 4.20, 'periodic'),
+  ('df_10ghz', '损耗因子 Df @10GHz（低损耗牌号）', '', NULL, 0.010, 'periodic'),
+  ('peel_strength', '剥离强度', 'N/mm', 1.00, NULL, 'periodic')
+) AS v(item_code, item_name, unit, spec_min, spec_max, test_frequency) ON true
+WHERE s.standard_no = 'QSTD-SEED-PP-FIN'
+ON CONFLICT (standard_id, item_code) DO NOTHING;
+`,
+  },
 ];
