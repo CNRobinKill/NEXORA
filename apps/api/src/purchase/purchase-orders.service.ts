@@ -136,7 +136,9 @@ const ITEM_COLUMNS = `id, line_no, product_id, product_name, spec_grade, cas_no,
   quantity::text AS quantity, unit, unit_price_tax_included::text AS unit_price_tax_included,
   amount_tax_included::text AS amount_tax_included,
   line_delivery_date::text AS line_delivery_date,
-  source_pr_id, source_pr_item_id, source_pr_no, material_id, material_code`;
+  source_pr_id, source_pr_item_id, source_pr_no, material_id, material_code,
+  received_qty::text AS received_qty, accepted_qty::text AS accepted_qty,
+  stocked_qty::text AS stocked_qty`;
 
 function toOrder(row: PurchaseOrderRow, items: PurchaseOrderItem[]): PurchaseOrder {
   return {
@@ -199,6 +201,9 @@ function toItem(row: PurchaseOrderItemRow): PurchaseOrderItem {
     materialId: row.material_id,
     materialCode: row.material_code,
     materialStatus: row.material_status ?? null,
+    receivedQty: (row.received_qty as string) ?? '0.0000',
+    acceptedQty: (row.accepted_qty as string) ?? '0.0000',
+    stockedQty: (row.stocked_qty as string) ?? '0.0000',
   };
 }
 

@@ -815,4 +815,139 @@ INSERT INTO numbering_rules (doc_type, prefix, seq_length, description) VALUES
 ON CONFLICT (doc_type) DO NOTHING;
 `,
   },
+  {
+    // Standard version batch 3 (design §4.2–4.4, §4.7–4.8): goods receipts
+    // (supplier batch registered -> internal lot, pending inspection;
+    // acceptance posts the purchase_in transaction and writes back the PO
+    // line received/accepted/stocked quantities), purchase returns, and
+    // the supplier contacts / certificates / AVL tables.
+    id: '0009_receiving_supplier_extras',
+    sql: /* sql */ `
+ALTER TABLE purchase_order_items ADD COLUMN IF NOT EXISTS received_qty NUMERIC(18,4) NOT NULL DEFAULT 0;
+ALTER TABLE purchase_order_items ADD COLUMN IF NOT EXISTS accepted_qty NUMERIC(18,4) NOT NULL DEFAULT 0;
+ALTER TABLE purchase_order_items ADD COLUMN IF NOT EXISTS stocked_qty NUMERIC(18,4) NOT NULL DEFAULT 0;
+ALTER TABLE purchase_order_items ADD COLUMN IF NOT EXISTS manufacturer_id UUID REFERENCES manufacturers(id);
+ALTER TABLE purchase_order_items ADD COLUMN IF NOT EXISTS coa_required BOOLEAN NOT NULL DEFAULT false;
+
+CREATE TABLE IF NOT EXISTS goods_receipts (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  gr_no TEXT NOT NULL UNIQUE,
+  po_id UUID NOT NULL REFERENCES purchase_orders(id),
+  supplier_id UUID REFERENCES suppliers(id),
+  receipt_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  delivery_note_no TEXT,
+  warehouse_id UUID NOT NULL REFERENCES delivery_warehouses(id),
+  status TEXT NOT NULL DEFAULT 'pending_inspection'
+    CHECK (status IN ('pending_inspection', 'partially_accepted', 'stocked', 'rejected')),
+  remarks TEXT,
+  idempotency_key TEXT UNIQUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deleted_at TIMESTAMPTZ,
+  created_by UUID
+);
+
+CREATE TABLE IF NOT EXISTS goods_receipt_items (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  receipt_id UUID NOT NULL REFERENCES goods_receipts(id) ON DELETE CASCADE,
+  po_item_id UUID REFERENCES purchase_order_items(id),
+  material_id UUID REFERENCES materials(id),
+  material_code TEXT,
+  product_name TEXT NOT NULL,
+  qty_received NUMERIC(18,4) NOT NULL,
+  supplier_batch_no TEXT,
+  production_date DATE,
+  expiry_date DATE,
+  lot_id UUID REFERENCES lots(id),
+  qc_status TEXT NOT NULL DEFAULT 'pending',
+  accepted_qty NUMERIC(18,4) NOT NULL DEFAULT 0,
+  rejected_qty NUMERIC(18,4) NOT NULL DEFAULT 0,
+  reject_reason TEXT,
+  uom TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_gr_items_receipt ON goods_receipt_items (receipt_id);
+CREATE INDEX IF NOT EXISTS idx_gr_items_po_item ON goods_receipt_items (po_item_id);
+
+CREATE TABLE IF NOT EXISTS purchase_returns (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  return_no TEXT NOT NULL UNIQUE,
+  supplier_id UUID NOT NULL REFERENCES suppliers(id),
+  receipt_id UUID REFERENCES goods_receipts(id),
+  return_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  reason TEXT,
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'completed', 'cancelled')),
+  idempotency_key TEXT UNIQUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deleted_at TIMESTAMPTZ,
+  created_by UUID
+);
+
+CREATE TABLE IF NOT EXISTS purchase_return_items (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  return_id UUID NOT NULL REFERENCES purchase_returns(id) ON DELETE CASCADE,
+  material_id UUID NOT NULL REFERENCES materials(id),
+  material_code TEXT,
+  lot_id UUID REFERENCES lots(id),
+  qty NUMERIC(18,4) NOT NULL,
+  unit_price NUMERIC(18,4) NOT NULL DEFAULT 0,
+  amount NUMERIC(18,2) NOT NULL DEFAULT 0,
+  uom TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS supplier_contacts (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  supplier_id UUID NOT NULL REFERENCES suppliers(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  role TEXT,
+  phone TEXT,
+  email TEXT,
+  is_primary BOOLEAN NOT NULL DEFAULT false,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deleted_at TIMESTAMPTZ,
+  created_by UUID
+);
+
+CREATE TABLE IF NOT EXISTS supplier_certificates (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  supplier_id UUID NOT NULL REFERENCES suppliers(id) ON DELETE CASCADE,
+  cert_type TEXT NOT NULL,
+  cert_no TEXT,
+  issue_date DATE,
+  expiry_date DATE,
+  attachment_id UUID REFERENCES attachments(id),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deleted_at TIMESTAMPTZ,
+  created_by UUID
+);
+CREATE INDEX IF NOT EXISTS idx_supplier_certs_expiry ON supplier_certificates (expiry_date);
+
+CREATE TABLE IF NOT EXISTS supplier_materials (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  supplier_id UUID NOT NULL REFERENCES suppliers(id),
+  material_id UUID NOT NULL REFERENCES materials(id),
+  manufacturer_id UUID REFERENCES manufacturers(id),
+  brand TEXT,
+  supplier_material_code TEXT,
+  cert_status TEXT NOT NULL DEFAULT 'certified'
+    CHECK (cert_status IN ('certifying', 'certified', 'expired')),
+  lead_time_days INTEGER,
+  min_order_qty NUMERIC(18,4),
+  valid_from DATE,
+  valid_to DATE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deleted_at TIMESTAMPTZ,
+  created_by UUID
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_supplier_materials ON supplier_materials (
+  supplier_id, material_id,
+  COALESCE(manufacturer_id, '00000000-0000-0000-0000-000000000000'::uuid)
+) WHERE deleted_at IS NULL;
+`,
+  },
 ];

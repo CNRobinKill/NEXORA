@@ -321,6 +321,10 @@ export const purchaseOrderItemSchema = z.object({
   materialId: z.string().uuid().nullable(),
   materialCode: z.string().nullable(),
   materialStatus: z.string().nullable(),
+  /** Receiving progress (batch 3): received / accepted / stocked quantities. */
+  receivedQty: z.string().default('0.0000'),
+  acceptedQty: z.string().default('0.0000'),
+  stockedQty: z.string().default('0.0000'),
 });
 export type PurchaseOrderItem = z.infer<typeof purchaseOrderItemSchema>;
 

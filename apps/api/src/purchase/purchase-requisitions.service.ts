@@ -504,8 +504,12 @@ export class PurchaseRequisitionsService {
         purpose: string | null;
       }
     >(
-      `SELECT ${ITEM_COLUMNS.split(', ')
-        .map((col) => `i.${col}`)
+      `SELECT ${ITEM_COLUMNS.split(',')
+        .map((raw) => {
+          const col = raw.trim();
+          const asMatch = col.match(/^(.*?)\s+AS\s+(.+)$/i);
+          return asMatch ? `i.${asMatch[1]} AS ${asMatch[2]}` : `i.${col}`;
+        })
         .join(', ')},
         mt.status AS material_status,
         pr.id AS pr_id, pr.pr_no, pr.request_date::text AS request_date,

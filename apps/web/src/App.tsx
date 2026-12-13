@@ -59,6 +59,7 @@ import {
 import { MaterialsPage } from './materials';
 import { FoundationPage } from './foundation';
 import { InventoryPage } from './inventory';
+import { ReceivingPage } from './receiving';
 
 const { Header, Sider, Content } = Layout;
 const { Title, Paragraph, Text } = Typography;
@@ -166,6 +167,9 @@ export default function App() {
                 ? [{ key: 'purchase-requisitions', label: '请购单' }]
                 : []),
               { key: 'purchase-orders', label: '采购订单' },
+              ...(has(user, 'receipt:create')
+                ? [{ key: 'receiving', label: '收货验收' }]
+                : []),
             ],
           },
         ]
@@ -300,6 +304,7 @@ export default function App() {
           {page === 'dictionaries' && <DictionariesPage user={user} />}
           {page === 'foundation' && <FoundationPage user={user} />}
           {page === 'inventory' && <InventoryPage user={user} />}
+          {page === 'receiving' && <ReceivingPage user={user} />}
           {page === 'purchase-orders' && <PurchaseOrdersPage user={user} />}
           {page === 'purchase-requisitions' && <PurchaseRequisitionsPage user={user} />}
           {page === 'admin' && <AdminPage user={user} />}

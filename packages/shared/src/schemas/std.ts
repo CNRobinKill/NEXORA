@@ -273,3 +273,181 @@ export const submitStockCountRequestSchema = z.object({
   ),
 });
 export type SubmitStockCountRequest = z.infer<typeof submitStockCountRequestSchema>;
+
+// ---------- Batch 3: receiving, purchase returns, supplier extras ----------
+
+export interface GoodsReceipt {
+  id: string;
+  grNo: string;
+  poId: string;
+  poNo: string | null;
+  supplierId: string | null;
+  receiptDate: string;
+  deliveryNoteNo: string | null;
+  warehouseId: string;
+  status: string;
+  remarks: string | null;
+  items: GoodsReceiptItem[];
+}
+export interface GoodsReceiptItem {
+  id: string;
+  poItemId: string | null;
+  materialId: string | null;
+  materialCode: string | null;
+  productName: string;
+  qtyReceived: string;
+  supplierBatchNo: string | null;
+  productionDate: string | null;
+  expiryDate: string | null;
+  lotId: string | null;
+  lotNo: string | null;
+  qcStatus: string;
+  acceptedQty: string;
+  rejectedQty: string;
+  rejectReason: string | null;
+  uom: string;
+}
+
+export const createGoodsReceiptRequestSchema = z.object({
+  poId: uuid,
+  warehouseId: uuid,
+  deliveryNoteNo: optText,
+  remarks: optText,
+  items: z
+    .array(
+      z.object({
+        poItemId: uuid,
+        qtyReceived: qty,
+        supplierBatchNo: optText,
+        productionDate: z.string().optional().nullable(),
+        expiryDate: z.string().optional().nullable(),
+      }),
+    )
+    .min(1),
+});
+export type CreateGoodsReceiptRequest = z.infer<typeof createGoodsReceiptRequestSchema>;
+
+export const acceptGoodsReceiptRequestSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        itemId: uuid,
+        acceptedQty: qty,
+        rejectedQty: qty,
+        rejectReason: optText,
+      }),
+    )
+    .min(1),
+});
+export type AcceptGoodsReceiptRequest = z.infer<typeof acceptGoodsReceiptRequestSchema>;
+
+export interface PurchaseReturn {
+  id: string;
+  returnNo: string;
+  supplierId: string;
+  receiptId: string | null;
+  returnDate: string;
+  reason: string | null;
+  status: string;
+  items: PurchaseReturnItem[];
+}
+export interface PurchaseReturnItem {
+  id: string;
+  materialId: string;
+  materialCode: string | null;
+  lotId: string | null;
+  lotNo: string | null;
+  qty: string;
+  unitPrice: string;
+  amount: string;
+  uom: string;
+}
+
+export const createPurchaseReturnRequestSchema = z.object({
+  supplierId: uuid,
+  receiptId: uuid.optional().nullable(),
+  reason: optText,
+  items: z
+    .array(
+      z.object({
+        materialId: uuid,
+        lotId: uuid.optional().nullable(),
+        qty: qty,
+        unitPrice: qty,
+        uom: z.string().trim().min(1).max(16),
+      }),
+    )
+    .min(1),
+});
+export type CreatePurchaseReturnRequest = z.infer<typeof createPurchaseReturnRequestSchema>;
+
+export interface SupplierContact {
+  id: string;
+  supplierId: string;
+  name: string;
+  role: string | null;
+  phone: string | null;
+  email: string | null;
+  isPrimary: boolean;
+}
+
+export const createSupplierContactRequestSchema = z.object({
+  name: z.string().trim().min(1).max(64),
+  role: optText,
+  phone: optText,
+  email: optText,
+  isPrimary: z.boolean().default(false),
+});
+export type CreateSupplierContactRequest = z.infer<typeof createSupplierContactRequestSchema>;
+
+export interface SupplierCertificate {
+  id: string;
+  supplierId: string;
+  certType: string;
+  certNo: string | null;
+  issueDate: string | null;
+  expiryDate: string | null;
+  attachmentId: string | null;
+  daysUntilExpiry: number | null;
+  expiringSoon: boolean;
+}
+
+export const createSupplierCertificateRequestSchema = z.object({
+  certType: z.string().trim().min(1).max(64),
+  certNo: optText,
+  issueDate: z.string().optional().nullable(),
+  expiryDate: z.string().optional().nullable(),
+  attachmentId: uuid.optional().nullable(),
+});
+export type CreateSupplierCertificateRequest = z.infer<
+  typeof createSupplierCertificateRequestSchema
+>;
+
+export interface SupplierMaterial {
+  id: string;
+  supplierId: string;
+  materialId: string;
+  materialCode: string | null;
+  manufacturerId: string | null;
+  brand: string | null;
+  supplierMaterialCode: string | null;
+  certStatus: string;
+  leadTimeDays: number | null;
+  minOrderQty: string | null;
+  validFrom: string | null;
+  validTo: string | null;
+}
+
+export const createSupplierMaterialRequestSchema = z.object({
+  supplierId: uuid,
+  materialId: uuid,
+  manufacturerId: uuid.optional().nullable(),
+  brand: optText,
+  supplierMaterialCode: optText,
+  certStatus: z.enum(['certifying', 'certified', 'expired']).default('certified'),
+  leadTimeDays: z.number().int().optional().nullable(),
+  minOrderQty: optQty,
+  validFrom: z.string().optional().nullable(),
+  validTo: z.string().optional().nullable(),
+});
+export type CreateSupplierMaterialRequest = z.infer<typeof createSupplierMaterialRequestSchema>;

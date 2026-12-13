@@ -957,3 +957,184 @@ export async function submitStockCount(
     body: JSON.stringify({ items }),
   });
 }
+
+// ---------- Standard version batch 3: receiving & supplier extras ----------
+
+export interface GoodsReceiptView {
+  id: string;
+  grNo: string;
+  poId: string;
+  poNo: string | null;
+  supplierId: string | null;
+  receiptDate: string;
+  deliveryNoteNo: string | null;
+  warehouseId: string;
+  status: string;
+  remarks: string | null;
+  items: {
+    id: string;
+    poItemId: string | null;
+    materialId: string | null;
+    materialCode: string | null;
+    productName: string;
+    qtyReceived: string;
+    supplierBatchNo: string | null;
+    productionDate: string | null;
+    expiryDate: string | null;
+    lotId: string | null;
+    lotNo: string | null;
+    qcStatus: string;
+    acceptedQty: string;
+    rejectedQty: string;
+    uom: string;
+  }[];
+}
+
+export async function fetchGoodsReceipts(): Promise<Paginated<GoodsReceiptView>> {
+  return apiFetch<Paginated<GoodsReceiptView>>('/api/v1/goods-receipts?page=1&pageSize=50');
+}
+
+export async function createGoodsReceipt(
+  input: Record<string, unknown>,
+): Promise<GoodsReceiptView> {
+  return apiFetch<GoodsReceiptView>('/api/v1/goods-receipts', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function acceptGoodsReceipt(
+  id: string,
+  items: { itemId: string; acceptedQty: string; rejectedQty: string }[],
+): Promise<GoodsReceiptView> {
+  return apiFetch<GoodsReceiptView>(`/api/v1/goods-receipts/${id}/accept`, {
+    method: 'POST',
+    body: JSON.stringify({ items }),
+  });
+}
+
+export interface PurchaseReturnView {
+  id: string;
+  returnNo: string;
+  supplierId: string;
+  receiptId: string | null;
+  returnDate: string;
+  reason: string | null;
+  status: string;
+  items: {
+    id: string;
+    materialId: string;
+    materialCode: string | null;
+    lotId: string | null;
+    lotNo: string | null;
+    qty: string;
+    unitPrice: string;
+    amount: string;
+    uom: string;
+  }[];
+}
+
+export async function fetchPurchaseReturns(): Promise<Paginated<PurchaseReturnView>> {
+  return apiFetch<Paginated<PurchaseReturnView>>('/api/v1/purchase-returns?page=1&pageSize=50');
+}
+
+export async function createPurchaseReturn(
+  input: Record<string, unknown>,
+): Promise<PurchaseReturnView> {
+  return apiFetch<PurchaseReturnView>('/api/v1/purchase-returns', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function confirmPurchaseReturn(id: string): Promise<PurchaseReturnView> {
+  return apiFetch<PurchaseReturnView>(`/api/v1/purchase-returns/${id}/confirm`, {
+    method: 'POST',
+  });
+}
+
+export interface SupplierContactView {
+  id: string;
+  supplierId: string;
+  name: string;
+  role: string | null;
+  phone: string | null;
+  email: string | null;
+  isPrimary: boolean;
+}
+
+export interface SupplierCertificateView {
+  id: string;
+  supplierId: string;
+  certType: string;
+  certNo: string | null;
+  issueDate: string | null;
+  expiryDate: string | null;
+  daysUntilExpiry: number | null;
+  expiringSoon: boolean;
+}
+
+export async function fetchSupplierContacts(
+  supplierId: string,
+): Promise<SupplierContactView[]> {
+  return apiFetch<SupplierContactView[]>(`/api/v1/suppliers/${supplierId}/contacts`);
+}
+
+export async function createSupplierContact(
+  supplierId: string,
+  input: Record<string, unknown>,
+): Promise<SupplierContactView> {
+  return apiFetch<SupplierContactView>(`/api/v1/suppliers/${supplierId}/contacts`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function fetchSupplierCertificates(
+  supplierId: string,
+): Promise<SupplierCertificateView[]> {
+  return apiFetch<SupplierCertificateView[]>(`/api/v1/suppliers/${supplierId}/certificates`);
+}
+
+export async function createSupplierCertificate(
+  supplierId: string,
+  input: Record<string, unknown>,
+): Promise<SupplierCertificateView> {
+  return apiFetch<SupplierCertificateView>(`/api/v1/suppliers/${supplierId}/certificates`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export interface SupplierMaterialView {
+  id: string;
+  supplierId: string;
+  materialId: string;
+  materialCode: string | null;
+  manufacturerId: string | null;
+  brand: string | null;
+  supplierMaterialCode: string | null;
+  certStatus: string;
+  leadTimeDays: number | null;
+  minOrderQty: string | null;
+  validFrom: string | null;
+  validTo: string | null;
+}
+
+export async function fetchSupplierMaterials(
+  supplierId?: string,
+): Promise<Paginated<SupplierMaterialView>> {
+  const q = supplierId ? `&supplierId=${supplierId}` : '';
+  return apiFetch<Paginated<SupplierMaterialView>>(
+    `/api/v1/supplier-materials?page=1&pageSize=100${q}`,
+  );
+}
+
+export async function createSupplierMaterial(
+  input: Record<string, unknown>,
+): Promise<SupplierMaterialView> {
+  return apiFetch<SupplierMaterialView>('/api/v1/supplier-materials', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
