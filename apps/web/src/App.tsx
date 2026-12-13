@@ -23,6 +23,7 @@ import {
   LogoutOutlined,
   SafetyCertificateOutlined,
   ShoppingCartOutlined,
+  ToolOutlined,
 } from '@ant-design/icons';
 import type { Product, RoleView, UserView } from '@nexora/shared';
 import {
@@ -59,6 +60,7 @@ import {
 import { MaterialsPage } from './materials';
 import { FoundationPage } from './foundation';
 import { InventoryPage } from './inventory';
+import { ProductionPage } from './production';
 import { ReceivingPage } from './receiving';
 
 const { Header, Sider, Content } = Layout;
@@ -176,6 +178,9 @@ export default function App() {
       : []),
     ...(has(user, 'stock:view')
       ? [{ key: 'inventory', label: '库存与批次', icon: <DatabaseOutlined /> }]
+      : []),
+    ...(has(user, 'workorder:view') || has(user, 'bom:view')
+      ? [{ key: 'production', label: '生产与 BOM', icon: <ToolOutlined /> }]
       : []),
     ...(has(user, 'user:read') || has(user, 'role:read')
       ? [{ key: 'admin', label: '权限管理', icon: <SafetyCertificateOutlined /> }]
@@ -305,6 +310,7 @@ export default function App() {
           {page === 'foundation' && <FoundationPage user={user} />}
           {page === 'inventory' && <InventoryPage user={user} />}
           {page === 'receiving' && <ReceivingPage user={user} />}
+          {page === 'production' && <ProductionPage />}
           {page === 'purchase-orders' && <PurchaseOrdersPage user={user} />}
           {page === 'purchase-requisitions' && <PurchaseRequisitionsPage user={user} />}
           {page === 'admin' && <AdminPage user={user} />}

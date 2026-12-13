@@ -12,6 +12,7 @@ import { PurchaseModule } from './purchase/purchase.module';
 import { AuditModule } from './audit/audit.module';
 import { FoundationModule } from './foundation/foundation.module';
 import { InventoryModule } from './inventory/inventory.module';
+import { ProductionModule } from './production/production.module';
 import { ReceivingModule } from './receiving/receiving.module';
 
 @Module({
@@ -25,6 +26,7 @@ import { ReceivingModule } from './receiving/receiving.module';
     FoundationModule,
     InventoryModule,
     ReceivingModule,
+    ProductionModule,
   ],
   providers: [
     // Design §2: wrap every successful response in { code, data, message }.

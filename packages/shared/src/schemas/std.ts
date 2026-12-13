@@ -451,3 +451,379 @@ export const createSupplierMaterialRequestSchema = z.object({
   validTo: z.string().optional().nullable(),
 });
 export type CreateSupplierMaterialRequest = z.infer<typeof createSupplierMaterialRequestSchema>;
+
+// ---------- Batch 4: BOM, recipes, production ----------
+
+export interface Bom {
+  id: string;
+  bomNo: string;
+  productMaterialId: string;
+  productCode: string | null;
+  bomLevel: string;
+  version: string;
+  baseQty: string;
+  baseUom: string;
+  status: string;
+  validFrom: string | null;
+  validTo: string | null;
+  items: BomItem[];
+}
+export interface BomItem {
+  id: string;
+  componentMaterialId: string;
+  componentCode: string | null;
+  componentName: string | null;
+  qtyPer: string;
+  uom: string;
+  calcType: string;
+  targetRc: string | null;
+  grossLength: string | null;
+  grossWidth: string | null;
+  netLength: string | null;
+  netWidth: string | null;
+  lossRateCut: string;
+  lossRateProcess: string;
+  lossRateLamination: string;
+  isKeyMaterial: boolean;
+  substituteGroup: string | null;
+  issueMethod: string;
+  remarks: string | null;
+}
+
+export const bomItemInputSchema = z.object({
+  componentMaterialId: uuid,
+  qtyPer: qty,
+  uom: z.string().trim().min(1).max(16),
+  calcType: z.enum(['fixed', 'rc_reverse']).default('fixed'),
+  targetRc: optQty,
+  grossLength: optQty,
+  grossWidth: optQty,
+  netLength: optQty,
+  netWidth: optQty,
+  lossRateCut: optQty,
+  lossRateProcess: optQty,
+  lossRateLamination: optQty,
+  isKeyMaterial: z.boolean().default(false),
+  substituteGroup: optText,
+  issueMethod: z.string().trim().max(32).default('picking'),
+  remarks: optText,
+});
+export type BomItemInput = z.infer<typeof bomItemInputSchema>;
+
+export const createBomRequestSchema = z.object({
+  productMaterialId: uuid,
+  bomLevel: z.enum(['RESIN_MIX', 'PP', 'CCL']),
+  version: z.string().trim().min(1).max(16).default('A'),
+  baseQty: qty.default('1'),
+  baseUom: z.string().trim().min(1).max(16),
+  validFrom: z.string().optional().nullable(),
+  validTo: z.string().optional().nullable(),
+  items: z.array(bomItemInputSchema).default([]),
+});
+export type CreateBomRequest = z.infer<typeof createBomRequestSchema>;
+
+export interface Recipe {
+  id: string;
+  recipeNo: string;
+  productMaterialId: string;
+  productCode: string | null;
+  version: string;
+  status: string;
+  batchQty: string;
+  targetViscosity: string | null;
+  targetGelTime: string | null;
+  targetSolidContent: string | null;
+  potLifeMinutes: number | null;
+  items: RecipeItem[];
+}
+export interface RecipeItem {
+  id: string;
+  componentMaterialId: string;
+  componentCode: string | null;
+  ratioPct: string | null;
+  qtyPerBatch: string;
+  tolerancePct: string | null;
+  addSequence: number;
+  remarks: string | null;
+}
+
+export const createRecipeRequestSchema = z.object({
+  productMaterialId: uuid,
+  version: z.string().trim().min(1).max(16).default('A'),
+  batchQty: qty.default('100'),
+  targetViscosity: optQty,
+  targetGelTime: optQty,
+  targetSolidContent: optQty,
+  potLifeMinutes: z.number().int().optional().nullable(),
+  items: z
+    .array(
+      z.object({
+        componentMaterialId: uuid,
+        ratioPct: optQty,
+        qtyPerBatch: qty,
+        tolerancePct: optQty,
+        addSequence: z.number().int().default(1),
+        remarks: optText,
+      }),
+    )
+    .default([]),
+});
+export type CreateRecipeRequest = z.infer<typeof createRecipeRequestSchema>;
+
+export interface WorkOrder {
+  id: string;
+  moNo: string;
+  moType: string;
+  materialId: string;
+  materialCode: string | null;
+  materialName: string | null;
+  planQty: string;
+  completedQty: string;
+  scrapQty: string;
+  uom: string;
+  bomId: string | null;
+  bomVersion: string | null;
+  recipeId: string | null;
+  routingId: string | null;
+  plantId: string | null;
+  warehouseId: string | null;
+  planStartDate: string | null;
+  planEndDate: string | null;
+  actualStartDate: string | null;
+  actualEndDate: string | null;
+  priority: number;
+  salesOrderRef: string | null;
+  status: string;
+  picking: PickingSheet | null;
+}
+
+export interface PickingSheet {
+  id: string;
+  pickingNo: string;
+  workOrderId: string;
+  status: string;
+  signedAttachmentId: string | null;
+  pickerName: string | null;
+  confirmedBy: string | null;
+  confirmedAt: string | null;
+  items: PickingItem[];
+}
+export interface PickingItem {
+  id: string;
+  materialId: string;
+  materialCode: string | null;
+  materialName: string | null;
+  qtyEstimated: string;
+  qtyRequested: string;
+  lossFactor: string;
+  lotRecommendedId: string | null;
+  lotRecommendedNo: string | null;
+  lotActualId: string | null;
+  qtyIssued: string;
+  returnQty: string;
+  uom: string;
+}
+
+export const createWorkOrderRequestSchema = z.object({
+  materialId: uuid,
+  moType: z.string().trim().max(32).default('standard'),
+  planQty: qty,
+  uom: z.string().trim().min(1).max(16),
+  bomId: uuid.optional().nullable(),
+  recipeId: uuid.optional().nullable(),
+  routingId: uuid.optional().nullable(),
+  plantId: uuid.optional().nullable(),
+  warehouseId: uuid,
+  planStartDate: z.string().optional().nullable(),
+  planEndDate: z.string().optional().nullable(),
+  priority: z.number().int().default(5),
+  salesOrderRef: optText,
+});
+export type CreateWorkOrderRequest = z.infer<typeof createWorkOrderRequestSchema>;
+
+export const modifyPickingRequestSchema = z.object({
+  items: z.array(
+    z.object({
+      itemId: uuid,
+      qtyRequested: qty,
+      lotActualId: uuid.optional().nullable(),
+    }),
+  ),
+});
+export type ModifyPickingRequest = z.infer<typeof modifyPickingRequestSchema>;
+
+export const completeWorkOrderRequestSchema = z.object({
+  qty: qty,
+  warehouseId: uuid.optional().nullable(),
+  productionDate: z.string().optional().nullable(),
+});
+export type CompleteWorkOrderRequest = z.infer<typeof completeWorkOrderRequestSchema>;
+
+export interface PlanSheet {
+  id: string;
+  planNo: string;
+  workOrderId: string;
+  moNo: string | null;
+  createdAt: string;
+}
+
+export interface MixBatch {
+  id: string;
+  recipeId: string;
+  recipeNo: string | null;
+  workOrderId: string | null;
+  mixLotId: string | null;
+  mixLotNo: string | null;
+  warehouseId: string;
+  batchQty: string;
+  actualViscosity: string | null;
+  actualGelTime: string | null;
+  actualSolidContent: string | null;
+  ambientTemp: string | null;
+  ambientHumidity: string | null;
+  status: string;
+  createdAt: string;
+}
+
+export const createMixBatchRequestSchema = z.object({
+  recipeId: uuid,
+  workOrderId: uuid.optional().nullable(),
+  warehouseId: uuid,
+  batchQty: qty,
+  actualViscosity: optQty,
+  actualGelTime: optQty,
+  actualSolidContent: optQty,
+  ambientTemp: optQty,
+  ambientHumidity: optQty,
+});
+export type CreateMixBatchRequest = z.infer<typeof createMixBatchRequestSchema>;
+
+export interface WorkCenter {
+  id: string;
+  code: string;
+  name: string;
+  plantId: string | null;
+  centerType: string | null;
+  status: string;
+}
+export interface Equipment {
+  id: string;
+  code: string;
+  name: string;
+  workCenterId: string | null;
+  model: string | null;
+  status: string;
+  nextMaintenanceDate: string | null;
+}
+
+export const createWorkCenterRequestSchema = z.object({
+  code: z.string().trim().min(1).max(32),
+  name: z.string().trim().min(1).max(128),
+  plantId: uuid.optional().nullable(),
+  centerType: optText,
+});
+export type CreateWorkCenterRequest = z.infer<typeof createWorkCenterRequestSchema>;
+
+export const createEquipmentRequestSchema = z.object({
+  code: z.string().trim().min(1).max(32),
+  name: z.string().trim().min(1).max(128),
+  workCenterId: uuid.optional().nullable(),
+  model: optText,
+  nextMaintenanceDate: z.string().optional().nullable(),
+});
+export type CreateEquipmentRequest = z.infer<typeof createEquipmentRequestSchema>;
+
+export interface Routing {
+  id: string;
+  routingNo: string;
+  materialId: string | null;
+  materialCode: string | null;
+  version: string;
+  status: string;
+  validFrom: string | null;
+  validTo: string | null;
+  operations: RoutingOperation[];
+}
+export interface RoutingOperation {
+  id: string;
+  operationSeq: number;
+  operationCode: string;
+  operationName: string;
+  workCenterId: string | null;
+  standardTime: string | null;
+  setupTime: string | null;
+  isKeyOperation: boolean;
+  qcGate: boolean;
+  standardYield: string | null;
+}
+
+export const createRoutingRequestSchema = z.object({
+  materialId: uuid.optional().nullable(),
+  version: z.string().trim().min(1).max(16).default('A'),
+  validFrom: z.string().optional().nullable(),
+  validTo: z.string().optional().nullable(),
+  operations: z
+    .array(
+      z.object({
+        operationSeq: z.number().int(),
+        operationCode: z.string().trim().min(1).max(32),
+        operationName: z.string().trim().min(1).max(64),
+        workCenterId: uuid.optional().nullable(),
+        standardTime: optQty,
+        setupTime: optQty,
+        isKeyOperation: z.boolean().default(false),
+        qcGate: z.boolean().default(false),
+        standardYield: optQty,
+      }),
+    )
+    .default([]),
+});
+export type CreateRoutingRequest = z.infer<typeof createRoutingRequestSchema>;
+
+export interface ProcessRecord {
+  id: string;
+  workOrderId: string;
+  operationId: string | null;
+  operationCode: string | null;
+  equipmentId: string | null;
+  shiftCode: string | null;
+  inputLotId: string | null;
+  outputLotId: string | null;
+  params: Record<string, unknown>;
+  createdAt: string;
+}
+
+export const createProcessRecordRequestSchema = z.object({
+  workOrderId: uuid,
+  operationId: uuid.optional().nullable(),
+  operationCode: optText,
+  equipmentId: uuid.optional().nullable(),
+  shiftCode: optText,
+  inputLotId: uuid.optional().nullable(),
+  outputLotId: uuid.optional().nullable(),
+  params: z.record(z.unknown()).default({}),
+});
+export type CreateProcessRecordRequest = z.infer<typeof createProcessRecordRequestSchema>;
+
+export const createShiftReportRequestSchema = z.object({
+  workOrderId: uuid,
+  operationId: uuid.optional().nullable(),
+  shiftDate: z.string().optional().nullable(),
+  shiftCode: optText,
+  goodQty: optQty,
+  scrapQty: optQty,
+  scrapReason: optText,
+  downtimeMinutes: z.number().int().optional().nullable(),
+  downtimeReason: optText,
+});
+export type CreateShiftReportRequest = z.infer<typeof createShiftReportRequestSchema>;
+
+export interface GenealogyEntry {
+  outputLotId: string;
+  outputLotNo: string | null;
+  inputLotId: string;
+  inputLotNo: string | null;
+  workOrderId: string | null;
+  moNo: string | null;
+  qtyConsumed: string;
+}

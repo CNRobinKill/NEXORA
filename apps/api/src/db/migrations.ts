@@ -950,4 +950,293 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_supplier_materials ON supplier_materials (
 ) WHERE deleted_at IS NULL;
 `,
   },
+  {
+    // Standard version batch 4 (design §6): three-level BOM with segmented
+    // loss + RC reverse calculation, recipes, work orders with a frozen
+    // BOM snapshot, the gated picking sheet (signed upload -> confirm =
+    // sole stock-deduction point -> plan sheet unlock), lot genealogy,
+    // mix batches, routings / work centers / equipment, process records
+    // and shift reports.
+    id: '0010_bom_production',
+    sql: /* sql */ `
+CREATE TABLE IF NOT EXISTS bom_headers (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  bom_no TEXT NOT NULL UNIQUE,
+  product_material_id UUID NOT NULL REFERENCES materials(id),
+  bom_level TEXT NOT NULL CHECK (bom_level IN ('RESIN_MIX', 'PP', 'CCL')),
+  version TEXT NOT NULL DEFAULT 'A',
+  base_qty NUMERIC(18,4) NOT NULL DEFAULT 1,
+  base_uom TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published', 'obsolete')),
+  valid_from DATE,
+  valid_to DATE,
+  approved_by UUID,
+  approved_at TIMESTAMPTZ,
+  idempotency_key TEXT UNIQUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deleted_at TIMESTAMPTZ,
+  created_by UUID,
+  UNIQUE (product_material_id, bom_level, version)
+);
+
+CREATE TABLE IF NOT EXISTS bom_items (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  bom_id UUID NOT NULL REFERENCES bom_headers(id) ON DELETE CASCADE,
+  line_no INTEGER NOT NULL,
+  component_material_id UUID NOT NULL REFERENCES materials(id),
+  component_code TEXT,
+  qty_per NUMERIC(18,6) NOT NULL,
+  uom TEXT NOT NULL,
+  calc_type TEXT NOT NULL DEFAULT 'fixed' CHECK (calc_type IN ('fixed', 'rc_reverse')),
+  target_rc NUMERIC(8,4),
+  gross_length NUMERIC(12,2),
+  gross_width NUMERIC(12,2),
+  net_length NUMERIC(12,2),
+  net_width NUMERIC(12,2),
+  loss_rate_cut NUMERIC(8,4) NOT NULL DEFAULT 0,
+  loss_rate_process NUMERIC(8,4) NOT NULL DEFAULT 0,
+  loss_rate_lamination NUMERIC(8,4) NOT NULL DEFAULT 0,
+  is_key_material BOOLEAN NOT NULL DEFAULT false,
+  substitute_group TEXT,
+  issue_method TEXT NOT NULL DEFAULT 'picking',
+  remarks TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (bom_id, line_no)
+);
+
+CREATE TABLE IF NOT EXISTS recipes (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  recipe_no TEXT NOT NULL UNIQUE,
+  product_material_id UUID NOT NULL REFERENCES materials(id),
+  version TEXT NOT NULL DEFAULT 'A',
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published', 'obsolete')),
+  batch_qty NUMERIC(18,4) NOT NULL DEFAULT 100,
+  target_viscosity NUMERIC(12,2),
+  target_gel_time NUMERIC(12,2),
+  target_solid_content NUMERIC(8,2),
+  pot_life_minutes INTEGER,
+  idempotency_key TEXT UNIQUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deleted_at TIMESTAMPTZ,
+  created_by UUID,
+  UNIQUE (product_material_id, version)
+);
+
+CREATE TABLE IF NOT EXISTS recipe_items (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  recipe_id UUID NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+  component_material_id UUID NOT NULL REFERENCES materials(id),
+  component_code TEXT,
+  ratio_pct NUMERIC(8,2),
+  qty_per_batch NUMERIC(18,4) NOT NULL,
+  tolerance_pct NUMERIC(8,2),
+  add_sequence INTEGER NOT NULL DEFAULT 1,
+  remarks TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS work_centers (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  code TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  plant_id UUID REFERENCES plants(id),
+  center_type TEXT,
+  status TEXT NOT NULL DEFAULT 'enabled' CHECK (status IN ('enabled', 'disabled')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deleted_at TIMESTAMPTZ,
+  created_by UUID
+);
+
+CREATE TABLE IF NOT EXISTS equipment (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  code TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  work_center_id UUID REFERENCES work_centers(id),
+  model TEXT,
+  status TEXT NOT NULL DEFAULT 'running',
+  next_maintenance_date DATE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deleted_at TIMESTAMPTZ,
+  created_by UUID
+);
+
+CREATE TABLE IF NOT EXISTS routings (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  routing_no TEXT NOT NULL UNIQUE,
+  material_id UUID REFERENCES materials(id),
+  version TEXT NOT NULL DEFAULT 'A',
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published', 'obsolete')),
+  valid_from DATE,
+  valid_to DATE,
+  idempotency_key TEXT UNIQUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deleted_at TIMESTAMPTZ,
+  created_by UUID
+);
+
+CREATE TABLE IF NOT EXISTS operations (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  routing_id UUID NOT NULL REFERENCES routings(id) ON DELETE CASCADE,
+  operation_seq INTEGER NOT NULL,
+  operation_code TEXT NOT NULL,
+  operation_name TEXT NOT NULL,
+  work_center_id UUID REFERENCES work_centers(id),
+  standard_time NUMERIC(10,2),
+  setup_time NUMERIC(10,2),
+  is_key_operation BOOLEAN NOT NULL DEFAULT false,
+  qc_gate BOOLEAN NOT NULL DEFAULT false,
+  standard_yield NUMERIC(8,4),
+  params_template JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (routing_id, operation_seq)
+);
+
+CREATE TABLE IF NOT EXISTS work_orders (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  mo_no TEXT NOT NULL UNIQUE,
+  mo_type TEXT NOT NULL DEFAULT 'standard',
+  material_id UUID NOT NULL REFERENCES materials(id),
+  plan_qty NUMERIC(18,4) NOT NULL,
+  completed_qty NUMERIC(18,4) NOT NULL DEFAULT 0,
+  scrap_qty NUMERIC(18,4) NOT NULL DEFAULT 0,
+  uom TEXT NOT NULL,
+  bom_id UUID REFERENCES bom_headers(id),
+  bom_version TEXT,
+  bom_snapshot JSONB,
+  recipe_id UUID REFERENCES recipes(id),
+  routing_id UUID REFERENCES routings(id),
+  plant_id UUID REFERENCES plants(id),
+  warehouse_id UUID REFERENCES delivery_warehouses(id),
+  plan_start_date DATE,
+  plan_end_date DATE,
+  actual_start_date DATE,
+  actual_end_date DATE,
+  priority INTEGER NOT NULL DEFAULT 5,
+  sales_order_ref TEXT,
+  status TEXT NOT NULL DEFAULT 'created'
+    CHECK (status IN ('created', 'released', 'picking', 'in_production', 'completed', 'closed', 'cancelled')),
+  idempotency_key TEXT UNIQUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deleted_at TIMESTAMPTZ,
+  created_by UUID
+);
+
+CREATE TABLE IF NOT EXISTS work_order_picking (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  picking_no TEXT NOT NULL UNIQUE,
+  work_order_id UUID NOT NULL REFERENCES work_orders(id),
+  status TEXT NOT NULL DEFAULT 'generated'
+    CHECK (status IN ('generated', 'signed_uploaded', 'confirmed')),
+  signed_attachment_id UUID REFERENCES attachments(id),
+  picker_name TEXT,
+  confirmed_by UUID,
+  confirmed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  created_by UUID
+);
+
+CREATE TABLE IF NOT EXISTS work_order_picking_items (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  picking_id UUID NOT NULL REFERENCES work_order_picking(id) ON DELETE CASCADE,
+  material_id UUID NOT NULL REFERENCES materials(id),
+  material_code TEXT,
+  material_name TEXT,
+  qty_estimated NUMERIC(18,4) NOT NULL,
+  qty_requested NUMERIC(18,4) NOT NULL,
+  loss_factor NUMERIC(10,6) NOT NULL DEFAULT 1,
+  lot_recommended_id UUID REFERENCES lots(id),
+  lot_actual_id UUID REFERENCES lots(id),
+  qty_issued NUMERIC(18,4) NOT NULL DEFAULT 0,
+  return_qty NUMERIC(18,4) NOT NULL DEFAULT 0,
+  uom TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_picking_items_picking ON work_order_picking_items (picking_id);
+
+CREATE TABLE IF NOT EXISTS production_plan_sheets (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  plan_no TEXT NOT NULL UNIQUE,
+  work_order_id UUID NOT NULL REFERENCES work_orders(id),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  created_by UUID
+);
+
+CREATE TABLE IF NOT EXISTS lot_genealogy (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  output_lot_id UUID NOT NULL REFERENCES lots(id),
+  input_lot_id UUID NOT NULL REFERENCES lots(id),
+  work_order_id UUID REFERENCES work_orders(id),
+  qty_consumed NUMERIC(18,4) NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_genealogy_output ON lot_genealogy (output_lot_id);
+CREATE INDEX IF NOT EXISTS idx_genealogy_input ON lot_genealogy (input_lot_id);
+
+CREATE TABLE IF NOT EXISTS mix_batches (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  recipe_id UUID NOT NULL REFERENCES recipes(id),
+  work_order_id UUID REFERENCES work_orders(id),
+  mix_lot_id UUID REFERENCES lots(id),
+  warehouse_id UUID NOT NULL REFERENCES delivery_warehouses(id),
+  batch_qty NUMERIC(18,4) NOT NULL,
+  actual_viscosity NUMERIC(12,2),
+  actual_gel_time NUMERIC(12,2),
+  actual_solid_content NUMERIC(8,2),
+  ambient_temp NUMERIC(8,2),
+  ambient_humidity NUMERIC(8,2),
+  status TEXT NOT NULL DEFAULT 'completed',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  created_by UUID
+);
+
+CREATE TABLE IF NOT EXISTS process_records (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  work_order_id UUID NOT NULL REFERENCES work_orders(id),
+  operation_id UUID REFERENCES operations(id),
+  operation_code TEXT,
+  equipment_id UUID REFERENCES equipment(id),
+  shift_code TEXT,
+  operator_id UUID,
+  start_time TIMESTAMPTZ,
+  end_time TIMESTAMPTZ,
+  input_lot_id UUID REFERENCES lots(id),
+  output_lot_id UUID REFERENCES lots(id),
+  params JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  created_by UUID
+);
+
+CREATE TABLE IF NOT EXISTS shift_reports (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  work_order_id UUID NOT NULL REFERENCES work_orders(id),
+  operation_id UUID REFERENCES operations(id),
+  shift_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  shift_code TEXT,
+  operator_id UUID,
+  good_qty NUMERIC(18,4),
+  scrap_qty NUMERIC(18,4),
+  scrap_reason TEXT,
+  downtime_minutes INTEGER,
+  downtime_reason TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  created_by UUID
+);
+
+INSERT INTO numbering_rules (doc_type, prefix, description) VALUES
+  ('bom', 'BOM', 'BOM 编号'),
+  ('recipe', 'RCP', '配方编号'),
+  ('work_order', 'MO', '生产工单号'),
+  ('picking', 'PK', '领料表号'),
+  ('production_plan', 'PL', '生产计划表号'),
+  ('routing', 'RT', '工艺路线编号')
+ON CONFLICT (doc_type) DO NOTHING;
+`,
+  },
 ];

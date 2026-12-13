@@ -1138,3 +1138,248 @@ export async function createSupplierMaterial(
     body: JSON.stringify(input),
   });
 }
+
+// ---------- Standard version batch 4: production ----------
+
+export interface BomView {
+  id: string;
+  bomNo: string;
+  productMaterialId: string;
+  productCode: string | null;
+  bomLevel: string;
+  version: string;
+  baseQty: string;
+  baseUom: string;
+  status: string;
+  items: Array<Record<string, unknown>>;
+}
+
+export async function fetchBoms(): Promise<BomView[]> {
+  return apiFetch<BomView[]>('/api/v1/boms');
+}
+
+export async function createBom(input: Record<string, unknown>): Promise<BomView> {
+  return apiFetch<BomView>('/api/v1/boms', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function publishBom(id: string): Promise<BomView> {
+  return apiFetch<BomView>(`/api/v1/boms/${id}/publish`, { method: 'POST' });
+}
+
+export interface RecipeView {
+  id: string;
+  recipeNo: string;
+  productMaterialId: string;
+  productCode: string | null;
+  version: string;
+  status: string;
+  batchQty: string;
+  items: Array<Record<string, unknown>>;
+}
+
+export async function fetchRecipes(): Promise<RecipeView[]> {
+  return apiFetch<RecipeView[]>('/api/v1/recipes');
+}
+
+export async function createRecipe(
+  input: Record<string, unknown>,
+): Promise<RecipeView> {
+  return apiFetch<RecipeView>('/api/v1/recipes', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function publishRecipe(id: string): Promise<RecipeView> {
+  return apiFetch<RecipeView>(`/api/v1/recipes/${id}/publish`, { method: 'POST' });
+}
+
+export async function fetchWorkCenters(): Promise<Array<Record<string, unknown>>> {
+  return apiFetch('/api/v1/work-centers');
+}
+
+export async function createWorkCenter(
+  input: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  return apiFetch('/api/v1/work-centers', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function fetchEquipment(): Promise<Array<Record<string, unknown>>> {
+  return apiFetch('/api/v1/equipment');
+}
+
+export async function createEquipment(
+  input: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  return apiFetch('/api/v1/equipment', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export interface RoutingView {
+  id: string;
+  routingNo: string;
+  materialId: string | null;
+  version: string;
+  status: string;
+  operations: Array<Record<string, unknown>>;
+}
+
+export async function fetchRoutings(): Promise<RoutingView[]> {
+  return apiFetch<RoutingView[]>('/api/v1/routings');
+}
+
+export async function createRouting(
+  input: Record<string, unknown>,
+): Promise<RoutingView> {
+  return apiFetch<RoutingView>('/api/v1/routings', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export interface PickingItemView {
+  id: string;
+  materialId: string;
+  materialCode: string | null;
+  materialName: string | null;
+  qtyEstimated: string;
+  qtyRequested: string;
+  lossFactor: string;
+  lotRecommendedId: string | null;
+  lotRecommendedNo: string | null;
+  lotActualId: string | null;
+  qtyIssued: string;
+  returnQty: string;
+  uom: string;
+}
+
+export interface PickingView {
+  id: string;
+  pickingNo: string;
+  workOrderId: string;
+  status: string;
+  signedAttachmentId: string | null;
+  items: PickingItemView[];
+}
+
+export interface WorkOrderView {
+  id: string;
+  moNo: string;
+  materialId: string;
+  materialCode: string | null;
+  materialName: string | null;
+  planQty: string;
+  completedQty: string;
+  scrapQty: string;
+  uom: string;
+  status: string;
+  warehouseId: string | null;
+  picking: PickingView | null;
+}
+
+export async function fetchWorkOrders(): Promise<WorkOrderView[]> {
+  return apiFetch<WorkOrderView[]>('/api/v1/work-orders');
+}
+
+export async function fetchWorkOrder(id: string): Promise<WorkOrderView> {
+  return apiFetch<WorkOrderView>(`/api/v1/work-orders/${id}`);
+}
+
+export async function createWorkOrder(
+  input: Record<string, unknown>,
+): Promise<WorkOrderView> {
+  return apiFetch<WorkOrderView>('/api/v1/work-orders', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function releaseWorkOrder(id: string): Promise<WorkOrderView> {
+  return apiFetch<WorkOrderView>(`/api/v1/work-orders/${id}/release`, {
+    method: 'POST',
+  });
+}
+
+export async function completeWorkOrder(
+  id: string,
+  input: Record<string, unknown>,
+): Promise<{ workOrder: WorkOrderView; outputLot: { id: string; lotNo: string } }> {
+  return apiFetch(`/api/v1/work-orders/${id}/complete`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function modifyPicking(
+  id: string,
+  input: Record<string, unknown>,
+): Promise<PickingView> {
+  return apiFetch<PickingView>(`/api/v1/picking/${id}/modify`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function signedUploadPicking(
+  id: string,
+  attachmentId: string,
+): Promise<PickingView> {
+  return apiFetch<PickingView>(`/api/v1/picking/${id}/signed-upload`, {
+    method: 'POST',
+    body: JSON.stringify({ attachmentId }),
+  });
+}
+
+export async function confirmPicking(id: string): Promise<PickingView> {
+  return apiFetch<PickingView>(`/api/v1/picking/${id}/confirm`, { method: 'POST' });
+}
+
+export async function generatePlanSheet(
+  workOrderId: string,
+): Promise<Record<string, unknown>> {
+  return apiFetch(`/api/v1/work-orders/${workOrderId}/plan-sheets`, {
+    method: 'POST',
+  });
+}
+
+export async function fetchMixBatches(): Promise<Array<Record<string, unknown>>> {
+  return apiFetch('/api/v1/mix-batches');
+}
+
+export async function createMixBatch(
+  input: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  return apiFetch('/api/v1/mix-batches', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function createProcessRecord(
+  input: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  return apiFetch('/api/v1/process-records', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function fetchGenealogy(
+  lotId: string,
+): Promise<Array<Record<string, unknown>>> {
+  return apiFetch(`/api/v1/lots/${lotId}/genealogy`);
+}
+
+export async function fetchWhereUsed(
+  lotId: string,
+): Promise<Array<Record<string, unknown>>> {
+  return apiFetch(`/api/v1/lots/${lotId}/where-used`);
+}
