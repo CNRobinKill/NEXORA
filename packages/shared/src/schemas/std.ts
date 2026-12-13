@@ -1004,3 +1004,244 @@ export const createCoaRequestSchema = z.object({
   deliveryNoteId: uuid.optional().nullable(),
 });
 export type CreateCoaRequest = z.infer<typeof createCoaRequestSchema>;
+
+// ---------- Batch 6: sales, customers, production cost ----------
+
+export interface Customer {
+  id: string;
+  customerNo: string;
+  name: string;
+  shortName: string | null;
+  unifiedCreditCode: string | null;
+  region: string | null;
+  industry: string | null;
+  level: string | null;
+  status: string;
+  contacts: CustomerContact[];
+  addresses: CustomerAddress[];
+}
+export interface CustomerContact {
+  id: string;
+  name: string;
+  title: string | null;
+  phone: string | null;
+  email: string | null;
+  isPrimary: boolean;
+}
+export interface CustomerAddress {
+  id: string;
+  addressType: string;
+  address: string;
+  contactName: string | null;
+  contactPhone: string | null;
+}
+
+export const createCustomerRequestSchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  shortName: optText,
+  unifiedCreditCode: optText,
+  region: optText,
+  industry: optText,
+  level: optText,
+  contacts: z
+    .array(
+      z.object({
+        name: z.string().trim().min(1).max(64),
+        title: optText,
+        phone: optText,
+        email: optText,
+        isPrimary: z.boolean().default(false),
+      }),
+    )
+    .default([]),
+  addresses: z
+    .array(
+      z.object({
+        addressType: z.string().trim().max(32).default('delivery'),
+        address: z.string().trim().min(1).max(300),
+        contactName: optText,
+        contactPhone: optText,
+      }),
+    )
+    .default([]),
+});
+export type CreateCustomerRequest = z.infer<typeof createCustomerRequestSchema>;
+
+export const createCustomerMaterialRequestSchema = z.object({
+  customerId: uuid,
+  materialId: uuid,
+  customerMaterialCode: optText,
+  customerMaterialName: optText,
+});
+export type CreateCustomerMaterialRequest = z.infer<
+  typeof createCustomerMaterialRequestSchema
+>;
+
+export interface PriceList {
+  id: string;
+  priceNo: string;
+  customerId: string | null;
+  customerName: string | null;
+  validFrom: string | null;
+  validTo: string | null;
+  status: string;
+  items: PriceListItem[];
+}
+export interface PriceListItem {
+  id: string;
+  materialId: string;
+  materialCode: string | null;
+  unitPrice: string;
+  currency: string;
+  taxRate: string;
+}
+
+export const createPriceListRequestSchema = z.object({
+  customerId: uuid.optional().nullable(),
+  validFrom: z.string().optional().nullable(),
+  validTo: z.string().optional().nullable(),
+  items: z.array(
+    z.object({
+      materialId: uuid,
+      unitPrice: qty,
+      currency: z.string().trim().max(8).default('RMB'),
+      taxRate: qty.default('13'),
+    }),
+  ),
+});
+export type CreatePriceListRequest = z.infer<typeof createPriceListRequestSchema>;
+
+export interface SalesOrder {
+  id: string;
+  soNo: string;
+  customerId: string;
+  customerName: string | null;
+  orderDate: string;
+  deliveryDate: string | null;
+  currency: string;
+  taxRate: string;
+  totalAmount: string;
+  status: string;
+  items: SalesOrderItem[];
+}
+export interface SalesOrderItem {
+  id: string;
+  materialId: string;
+  materialCode: string | null;
+  materialName: string | null;
+  qty: string;
+  uom: string;
+  unitPrice: string;
+  amount: string;
+  deliveredQty: string;
+}
+
+export const createSalesOrderRequestSchema = z.object({
+  customerId: uuid,
+  orderDate: z.string().optional().nullable(),
+  deliveryDate: z.string().optional().nullable(),
+  currency: z.string().trim().max(8).default('RMB'),
+  taxRate: qty.default('13'),
+  priceListId: uuid.optional().nullable(),
+  items: z.array(
+    z.object({
+      materialId: uuid,
+      qty: qty,
+      uom: z.string().trim().min(1).max(16),
+      unitPrice: qty.optional(),
+    }),
+  ),
+});
+export type CreateSalesOrderRequest = z.infer<typeof createSalesOrderRequestSchema>;
+
+export interface DeliveryNote {
+  id: string;
+  dnNo: string;
+  salesOrderId: string;
+  soNo: string | null;
+  customerId: string;
+  warehouseId: string;
+  deliveryDate: string;
+  status: string;
+  items: DeliveryNoteItem[];
+}
+export interface DeliveryNoteItem {
+  id: string;
+  salesOrderItemId: string | null;
+  materialId: string;
+  materialCode: string | null;
+  lotId: string;
+  lotNo: string | null;
+  qty: string;
+  coaRecordId: string | null;
+}
+
+export const createDeliveryNoteRequestSchema = z.object({
+  salesOrderId: uuid,
+  warehouseId: uuid,
+  deliveryDate: z.string().optional().nullable(),
+  items: z.array(
+    z.object({
+      salesOrderItemId: uuid.optional().nullable(),
+      materialId: uuid,
+      lotId: uuid,
+      qty: qty,
+      coaRecordId: uuid.optional().nullable(),
+    }),
+  ),
+});
+export type CreateDeliveryNoteRequest = z.infer<
+  typeof createDeliveryNoteRequestSchema
+>;
+
+export interface SalesReturn {
+  id: string;
+  srNo: string;
+  deliveryNoteId: string | null;
+  customerId: string;
+  warehouseId: string;
+  status: string;
+  items: Array<{
+    id: string;
+    materialId: string;
+    lotId: string | null;
+    qty: string;
+    reason: string | null;
+  }>;
+}
+
+export const createSalesReturnRequestSchema = z.object({
+  deliveryNoteId: uuid.optional().nullable(),
+  customerId: uuid,
+  warehouseId: uuid,
+  items: z.array(
+    z.object({
+      materialId: uuid,
+      lotId: uuid.optional().nullable(),
+      qty: qty,
+      reason: optText,
+    }),
+  ),
+});
+export type CreateSalesReturnRequest = z.infer<
+  typeof createSalesReturnRequestSchema
+>;
+
+export interface WorkOrderCost {
+  workOrderId: string;
+  moNo: string | null;
+  materialCost: string;
+  laborCost: string;
+  overheadCost: string;
+  totalCost: string;
+  unitCost: string | null;
+  lines: Array<{
+    materialId: string;
+    materialCode: string | null;
+    lotId: string | null;
+    qtyConsumed: string;
+    unitPrice: string;
+    amount: string;
+    priceSource: string;
+  }>;
+}

@@ -254,6 +254,20 @@ export class ReceivingService {
                stocked_qty = stocked_qty + $2, updated_at = now() WHERE id = $1`,
             [item.poItemId, entry.acceptedQty],
           );
+          // Batch 6: settle the PO transaction price into price history at
+          // acceptance time (per procurement unit, as ordered).
+          if (item.materialId && accepted > 0) {
+            await client.query(
+              `INSERT INTO material_price_history (material_id, supplier_id,
+                 purchase_order_id, goods_receipt_id, unit_price, currency, uom)
+               SELECT $1, po.supplier_id, po.id, $3, poi.unit_price_tax_included,
+                 po.currency, poi.unit
+               FROM purchase_order_items poi
+               JOIN purchase_orders po ON po.id = poi.purchase_order_id
+               WHERE poi.id = $2`,
+              [item.materialId, item.poItemId, id],
+            );
+          }
         }
       }
       // Receipt + PO status roll-up.

@@ -1507,3 +1507,141 @@ export async function createCoa(
 export async function downloadCoaPdf(id: string, coaNo: string): Promise<void> {
   return downloadFile(`/api/v1/coa-records/${id}/pdf`, `${coaNo}.pdf`);
 }
+
+// ---------- Standard version batch 6: sales & cost ----------
+
+export interface CustomerView {
+  id: string;
+  customerNo: string;
+  name: string;
+  status: string;
+  contacts: Array<Record<string, unknown>>;
+}
+
+export async function fetchCustomers(): Promise<CustomerView[]> {
+  return apiFetch<CustomerView[]>('/api/v1/customers');
+}
+
+export async function createCustomer(
+  input: Record<string, unknown>,
+): Promise<CustomerView> {
+  return apiFetch<CustomerView>('/api/v1/customers', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export interface PriceListView {
+  id: string;
+  priceNo: string;
+  customerName: string | null;
+  status: string;
+  items: Array<Record<string, unknown>>;
+}
+
+export async function fetchPriceLists(): Promise<PriceListView[]> {
+  return apiFetch<PriceListView[]>('/api/v1/price-lists');
+}
+
+export async function createPriceList(
+  input: Record<string, unknown>,
+): Promise<PriceListView> {
+  return apiFetch<PriceListView>('/api/v1/price-lists', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export interface SalesOrderView {
+  id: string;
+  soNo: string;
+  customerName: string | null;
+  totalAmount: string;
+  status: string;
+  items: Array<Record<string, unknown>>;
+}
+
+export async function fetchSalesOrders(): Promise<SalesOrderView[]> {
+  return apiFetch<SalesOrderView[]>('/api/v1/sales-orders');
+}
+
+export async function createSalesOrder(
+  input: Record<string, unknown>,
+): Promise<SalesOrderView> {
+  return apiFetch<SalesOrderView>('/api/v1/sales-orders', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function submitSalesOrder(id: string): Promise<SalesOrderView> {
+  return apiFetch<SalesOrderView>(`/api/v1/sales-orders/${id}/submit`, {
+    method: 'POST',
+  });
+}
+
+export async function confirmSalesOrder(id: string): Promise<SalesOrderView> {
+  return apiFetch<SalesOrderView>(`/api/v1/sales-orders/${id}/confirm`, {
+    method: 'POST',
+  });
+}
+
+export interface DeliveryNoteView {
+  id: string;
+  dnNo: string;
+  soNo: string | null;
+  status: string;
+  items: Array<Record<string, unknown>>;
+}
+
+export async function fetchDeliveryNotes(): Promise<DeliveryNoteView[]> {
+  return apiFetch<DeliveryNoteView[]>('/api/v1/delivery-notes');
+}
+
+export async function createDeliveryNote(
+  input: Record<string, unknown>,
+): Promise<DeliveryNoteView> {
+  return apiFetch<DeliveryNoteView>('/api/v1/delivery-notes', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function confirmDeliveryNote(id: string): Promise<DeliveryNoteView> {
+  return apiFetch<DeliveryNoteView>(`/api/v1/delivery-notes/${id}/confirm`, {
+    method: 'POST',
+  });
+}
+
+export async function fetchSalesReturns(): Promise<Array<Record<string, unknown>>> {
+  return apiFetch('/api/v1/sales-returns');
+}
+
+export async function createSalesReturn(
+  input: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  return apiFetch('/api/v1/sales-returns', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function confirmSalesReturn(
+  id: string,
+): Promise<Record<string, unknown>> {
+  return apiFetch(`/api/v1/sales-returns/${id}/confirm`, { method: 'POST' });
+}
+
+export async function fetchWorkOrderCost(
+  workOrderId: string,
+): Promise<Record<string, unknown>> {
+  return apiFetch(`/api/v1/work-order-costs/${workOrderId}`);
+}
+
+export async function calculateWorkOrderCost(
+  workOrderId: string,
+): Promise<Record<string, unknown>> {
+  return apiFetch(`/api/v1/work-order-costs/${workOrderId}/calculate`, {
+    method: 'POST',
+  });
+}

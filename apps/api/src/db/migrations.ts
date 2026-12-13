@@ -1390,4 +1390,214 @@ WHERE s.standard_no = 'QSTD-SEED-PP-FIN'
 ON CONFLICT (standard_id, item_code) DO NOTHING;
 `,
   },
+  {
+    // Standard version batch 6 (design §3/§8): customers (+contacts/
+    // addresses/customer material codes), price lists, sales orders,
+    // delivery notes (lot selection is mandatory, COA linkable), sales
+    // returns, material price history (PO transaction prices settle at
+    // receipt acceptance) and work-order material cost + summary (labor
+    // and overhead stay placeholders — no finance module).
+    id: '0012_sales_cost',
+    sql: /* sql */ `
+CREATE TABLE IF NOT EXISTS customers (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  customer_no TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  short_name TEXT,
+  unified_credit_code TEXT,
+  region TEXT,
+  industry TEXT,
+  level TEXT,
+  status TEXT NOT NULL DEFAULT 'enabled' CHECK (status IN ('enabled', 'disabled')),
+  idempotency_key TEXT UNIQUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deleted_at TIMESTAMPTZ,
+  created_by UUID
+);
+
+CREATE TABLE IF NOT EXISTS customer_contacts (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  customer_id UUID NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  title TEXT,
+  phone TEXT,
+  email TEXT,
+  is_primary BOOLEAN NOT NULL DEFAULT false,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS customer_addresses (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  customer_id UUID NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  address_type TEXT NOT NULL DEFAULT 'delivery',
+  address TEXT NOT NULL,
+  contact_name TEXT,
+  contact_phone TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS customer_materials (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  customer_id UUID NOT NULL REFERENCES customers(id),
+  material_id UUID NOT NULL REFERENCES materials(id),
+  customer_material_code TEXT,
+  customer_material_name TEXT,
+  status TEXT NOT NULL DEFAULT 'active',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  created_by UUID,
+  UNIQUE (customer_id, material_id)
+);
+
+CREATE TABLE IF NOT EXISTS price_lists (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  price_no TEXT NOT NULL UNIQUE,
+  customer_id UUID REFERENCES customers(id),
+  valid_from DATE,
+  valid_to DATE,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled')),
+  idempotency_key TEXT UNIQUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  created_by UUID
+);
+
+CREATE TABLE IF NOT EXISTS price_list_items (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  price_list_id UUID NOT NULL REFERENCES price_lists(id) ON DELETE CASCADE,
+  material_id UUID NOT NULL REFERENCES materials(id),
+  material_code TEXT,
+  unit_price NUMERIC(18,4) NOT NULL,
+  currency TEXT NOT NULL DEFAULT 'RMB',
+  tax_rate NUMERIC(8,2) NOT NULL DEFAULT 13,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (price_list_id, material_id)
+);
+
+CREATE TABLE IF NOT EXISTS sales_orders (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  so_no TEXT NOT NULL UNIQUE,
+  customer_id UUID NOT NULL REFERENCES customers(id),
+  order_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  delivery_date DATE,
+  currency TEXT NOT NULL DEFAULT 'RMB',
+  tax_rate NUMERIC(8,2) NOT NULL DEFAULT 13,
+  total_amount NUMERIC(18,2) NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'draft'
+    CHECK (status IN ('draft', 'submitted', 'confirmed', 'partially_delivered', 'completed', 'cancelled')),
+  price_list_id UUID REFERENCES price_lists(id),
+  idempotency_key TEXT UNIQUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deleted_at TIMESTAMPTZ,
+  created_by UUID
+);
+
+CREATE TABLE IF NOT EXISTS sales_order_items (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  sales_order_id UUID NOT NULL REFERENCES sales_orders(id) ON DELETE CASCADE,
+  line_no INTEGER NOT NULL,
+  material_id UUID NOT NULL REFERENCES materials(id),
+  material_code TEXT,
+  qty NUMERIC(18,4) NOT NULL,
+  uom TEXT NOT NULL,
+  unit_price NUMERIC(18,4) NOT NULL,
+  amount NUMERIC(18,2) NOT NULL,
+  delivered_qty NUMERIC(18,4) NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (sales_order_id, line_no)
+);
+
+CREATE TABLE IF NOT EXISTS delivery_notes (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  dn_no TEXT NOT NULL UNIQUE,
+  sales_order_id UUID NOT NULL REFERENCES sales_orders(id),
+  customer_id UUID NOT NULL REFERENCES customers(id),
+  warehouse_id UUID NOT NULL REFERENCES delivery_warehouses(id),
+  delivery_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'confirmed', 'cancelled')),
+  idempotency_key TEXT UNIQUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  created_by UUID
+);
+
+CREATE TABLE IF NOT EXISTS delivery_note_items (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  delivery_note_id UUID NOT NULL REFERENCES delivery_notes(id) ON DELETE CASCADE,
+  sales_order_item_id UUID REFERENCES sales_order_items(id),
+  material_id UUID NOT NULL REFERENCES materials(id),
+  lot_id UUID NOT NULL REFERENCES lots(id),
+  qty NUMERIC(18,4) NOT NULL,
+  coa_record_id UUID REFERENCES coa_records(id),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS sales_returns (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  sr_no TEXT NOT NULL UNIQUE,
+  delivery_note_id UUID REFERENCES delivery_notes(id),
+  customer_id UUID NOT NULL REFERENCES customers(id),
+  warehouse_id UUID NOT NULL REFERENCES delivery_warehouses(id),
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'confirmed', 'cancelled')),
+  idempotency_key TEXT UNIQUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  created_by UUID
+);
+
+CREATE TABLE IF NOT EXISTS sales_return_items (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  sales_return_id UUID NOT NULL REFERENCES sales_returns(id) ON DELETE CASCADE,
+  material_id UUID NOT NULL REFERENCES materials(id),
+  lot_id UUID REFERENCES lots(id),
+  qty NUMERIC(18,4) NOT NULL,
+  reason TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS material_price_history (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  material_id UUID NOT NULL REFERENCES materials(id),
+  supplier_id UUID REFERENCES suppliers(id),
+  purchase_order_id UUID REFERENCES purchase_orders(id),
+  goods_receipt_id UUID REFERENCES goods_receipts(id),
+  unit_price NUMERIC(18,4) NOT NULL,
+  currency TEXT NOT NULL DEFAULT 'RMB',
+  uom TEXT,
+  effective_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_price_history_material ON material_price_history (material_id, effective_at DESC);
+
+CREATE TABLE IF NOT EXISTS work_order_material_costs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  work_order_id UUID NOT NULL REFERENCES work_orders(id),
+  material_id UUID NOT NULL REFERENCES materials(id),
+  lot_id UUID REFERENCES lots(id),
+  qty_consumed NUMERIC(18,4) NOT NULL,
+  unit_price NUMERIC(18,4) NOT NULL DEFAULT 0,
+  amount NUMERIC(18,2) NOT NULL DEFAULT 0,
+  price_source TEXT NOT NULL DEFAULT 'none',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (work_order_id, material_id, lot_id)
+);
+
+CREATE TABLE IF NOT EXISTS work_order_cost_summary (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  work_order_id UUID NOT NULL UNIQUE REFERENCES work_orders(id),
+  material_cost NUMERIC(18,2) NOT NULL DEFAULT 0,
+  labor_cost NUMERIC(18,2) NOT NULL DEFAULT 0,
+  overhead_cost NUMERIC(18,2) NOT NULL DEFAULT 0,
+  total_cost NUMERIC(18,2) NOT NULL DEFAULT 0,
+  calculated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+INSERT INTO numbering_rules (doc_type, prefix, description) VALUES
+  ('customer', 'CUS', '客户编号'),
+  ('price_list', 'PL', '价格表编号'),
+  ('sales_order', 'SO', '销售订单号'),
+  ('delivery_note', 'DN', '发货单号'),
+  ('sales_return', 'SR', '销售退货单号')
+ON CONFLICT (doc_type) DO NOTHING;
+`,
+  },
 ];

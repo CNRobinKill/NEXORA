@@ -14,6 +14,7 @@ import { FoundationModule } from './foundation/foundation.module';
 import { InventoryModule } from './inventory/inventory.module';
 import { ProductionModule } from './production/production.module';
 import { QualityModule } from './quality/quality.module';
+import { SalesModule } from './sales/sales.module';
 import { ReceivingModule } from './receiving/receiving.module';
 
 @Module({
@@ -29,6 +30,7 @@ import { ReceivingModule } from './receiving/receiving.module';
     ReceivingModule,
     ProductionModule,
     QualityModule,
+    SalesModule,
   ],
   providers: [
     // Design §2: wrap every successful response in { code, data, message }.
