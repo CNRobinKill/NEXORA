@@ -7,5 +7,6 @@ export * from './schemas/product';
 export * from './schemas/purchase';
 export * from './schemas/material';
 export * from './schemas/dictionary';
+export * from './schemas/std';
 export * from './money';
 export * from './po-document';

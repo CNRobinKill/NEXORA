@@ -563,4 +563,97 @@ CREATE INDEX IF NOT EXISTS idx_pr_items_material ON purchase_requisition_items (
 CREATE INDEX IF NOT EXISTS idx_po_items_material ON purchase_order_items (material_id);
 `,
   },
+  {
+    // Standard version batch 1 (design 2026-12-14 §9): plants, stock
+    // locations (warehouses stay in the existing delivery_warehouses
+    // archive), the numbering rules/counters behind every document and
+    // lot number, and the shared attachments table. Suppliers gain the
+    // credit code / qualification columns from design §4.1.
+    id: '0007_foundation',
+    sql: /* sql */ `
+CREATE TABLE IF NOT EXISTS plants (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  plant_code TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  address TEXT,
+  status TEXT NOT NULL DEFAULT 'enabled' CHECK (status IN ('enabled', 'disabled')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deleted_at TIMESTAMPTZ,
+  created_by UUID
+);
+
+CREATE TABLE IF NOT EXISTS locations (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  location_code TEXT NOT NULL,
+  warehouse_id UUID NOT NULL REFERENCES delivery_warehouses(id),
+  plant_id UUID REFERENCES plants(id),
+  zone TEXT,
+  name TEXT,
+  status TEXT NOT NULL DEFAULT 'enabled' CHECK (status IN ('enabled', 'disabled')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deleted_at TIMESTAMPTZ,
+  created_by UUID,
+  UNIQUE (warehouse_id, location_code)
+);
+
+CREATE TABLE IF NOT EXISTS numbering_rules (
+  doc_type TEXT PRIMARY KEY,
+  prefix TEXT NOT NULL DEFAULT '',
+  seq_length INTEGER NOT NULL DEFAULT 3,
+  description TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS numbering_counters (
+  doc_type TEXT NOT NULL,
+  segment TEXT NOT NULL DEFAULT '',
+  biz_date TEXT NOT NULL DEFAULT '',
+  current_seq INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (doc_type, segment, biz_date)
+);
+
+CREATE TABLE IF NOT EXISTS attachments (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  file_name TEXT NOT NULL,
+  file_path TEXT NOT NULL,
+  file_size INTEGER NOT NULL DEFAULT 0,
+  mime_type TEXT,
+  biz_type TEXT NOT NULL,
+  biz_id UUID,
+  uploaded_by UUID,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deleted_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_attachments_biz ON attachments (biz_type, biz_id);
+
+ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS unified_credit_code TEXT;
+ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS region TEXT;
+ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS qualification_status TEXT NOT NULL DEFAULT 'qualified';
+
+INSERT INTO plants (plant_code, name) VALUES ('P01', '主工厂') ON CONFLICT (plant_code) DO NOTHING;
+INSERT INTO numbering_rules (doc_type, prefix, seq_length, description) VALUES
+  ('lot', '', 3, '批次号：物料组代码-YYYYMMDD-流水'),
+  ('goods_receipt', 'GR', 3, '收货单'),
+  ('purchase_return', 'PRT', 3, '采购退货单'),
+  ('work_order', 'MO', 3, '生产工单'),
+  ('picking', 'PK', 3, '领料表'),
+  ('plan_sheet', 'PS', 3, '生产计划表'),
+  ('transfer', 'TF', 3, '调拨单'),
+  ('stock_count', 'SC', 3, '盘点单'),
+  ('bom', 'BOM', 3, 'BOM'),
+  ('recipe', 'RCP', 3, '配方'),
+  ('routing', 'RT', 3, '工艺路线'),
+  ('inspection', 'QC', 3, '检验单'),
+  ('ncr', 'NCR', 3, '不合格处理单'),
+  ('retest', 'RTST', 3, '复验单'),
+  ('coa', 'COA', 3, 'COA'),
+  ('sales_order', 'SO', 3, '销售订单'),
+  ('delivery', 'DN', 3, '发货单'),
+  ('sales_return', 'SRT', 3, '销售退货单')
+ON CONFLICT (doc_type) DO NOTHING;
+`,
+  },
 ];

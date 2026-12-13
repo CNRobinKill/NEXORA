@@ -57,6 +57,7 @@ import {
   SuppliersPage,
 } from './master-data';
 import { MaterialsPage } from './materials';
+import { FoundationPage } from './foundation';
 
 const { Header, Sider, Content } = Layout;
 const { Title, Paragraph, Text } = Typography;
@@ -72,7 +73,14 @@ type PageKey =
   | 'manufacturers'
   | 'enterprises'
   | 'billing'
-  | 'dictionaries';
+  | 'dictionaries'
+  | 'foundation'
+  | 'inventory'
+  | 'receiving'
+  | 'production'
+  | 'quality'
+  | 'sales'
+  | 'costs';
 
 function has(user: SessionUser | null, code: string): boolean {
   return !!user && user.permissions.includes(code);
@@ -131,6 +139,7 @@ export default function App() {
     ...(has(user, 'enterprise:read') ? [{ key: 'enterprises', label: '企业主体信息维护' }] : []),
     ...(has(user, 'billing:read') ? [{ key: 'billing', label: '开票信息维护' }] : []),
     ...(has(user, 'dictionary:read') ? [{ key: 'dictionaries', label: '字典维护' }] : []),
+    ...(has(user, 'plant:read') ? [{ key: 'foundation', label: '工厂与库位' }] : []),
   ];
 
   const menuItems: MenuProps['items'] = [
@@ -285,6 +294,7 @@ export default function App() {
           {page === 'enterprises' && <EnterprisesPage user={user} />}
           {page === 'billing' && <BillingPage user={user} />}
           {page === 'dictionaries' && <DictionariesPage user={user} />}
+          {page === 'foundation' && <FoundationPage user={user} />}
           {page === 'purchase-orders' && <PurchaseOrdersPage user={user} />}
           {page === 'purchase-requisitions' && <PurchaseRequisitionsPage user={user} />}
           {page === 'admin' && <AdminPage user={user} />}

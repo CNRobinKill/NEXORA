@@ -10,9 +10,18 @@ import { PermissionsGuard } from './auth/permissions.guard';
 import { MasterDataModule } from './master-data/master-data.module';
 import { PurchaseModule } from './purchase/purchase.module';
 import { AuditModule } from './audit/audit.module';
+import { FoundationModule } from './foundation/foundation.module';
 
 @Module({
-  imports: [DatabaseModule, HealthModule, AuthModule, MasterDataModule, PurchaseModule, AuditModule],
+  imports: [
+    DatabaseModule,
+    HealthModule,
+    AuthModule,
+    MasterDataModule,
+    PurchaseModule,
+    AuditModule,
+    FoundationModule,
+  ],
   providers: [
     // Design §2: wrap every successful response in { code, data, message }.
     { provide: APP_INTERCEPTOR, useClass: ResponseInterceptor },

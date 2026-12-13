@@ -659,3 +659,128 @@ export async function updateRolePermissions(
     body: JSON.stringify({ permissionCodes }),
   });
 }
+
+// ---------- Standard version batch 1: foundation ----------
+
+export interface PlantView {
+  id: string;
+  plantCode: string;
+  name: string;
+  address: string | null;
+  status: string;
+  createdAt: string;
+}
+
+export interface LocationView {
+  id: string;
+  locationCode: string;
+  warehouseId: string;
+  warehouseName: string | null;
+  plantId: string | null;
+  zone: string | null;
+  name: string | null;
+  status: string;
+  createdAt: string;
+}
+
+export interface NumberingRuleView {
+  docType: string;
+  prefix: string;
+  seqLength: number;
+  description: string | null;
+}
+
+export interface AttachmentView {
+  id: string;
+  fileName: string;
+  fileSize: number;
+  mimeType: string | null;
+  bizType: string;
+  bizId: string | null;
+  uploadedBy: string | null;
+  createdAt: string;
+}
+
+export async function fetchPlants(): Promise<Paginated<PlantView>> {
+  return apiFetch<Paginated<PlantView>>('/api/v1/plants?page=1&pageSize=100');
+}
+
+export async function createPlant(input: {
+  plantCode: string;
+  name: string;
+  address?: string | null;
+}): Promise<PlantView> {
+  return apiFetch<PlantView>('/api/v1/plants', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function updatePlant(
+  id: string,
+  input: Partial<{ plantCode: string; name: string; address: string | null; status: string }>,
+): Promise<PlantView> {
+  return apiFetch<PlantView>(`/api/v1/plants/${id}`, {
+    method: 'PUT',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function fetchLocations(): Promise<Paginated<LocationView>> {
+  return apiFetch<Paginated<LocationView>>('/api/v1/locations?page=1&pageSize=100');
+}
+
+export async function createLocation(input: {
+  locationCode: string;
+  warehouseId: string;
+  plantId?: string | null;
+  zone?: string | null;
+  name?: string | null;
+}): Promise<LocationView> {
+  return apiFetch<LocationView>('/api/v1/locations', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function updateLocation(
+  id: string,
+  input: Partial<{
+    locationCode: string;
+    warehouseId: string;
+    plantId: string | null;
+    zone: string | null;
+    name: string | null;
+    status: string;
+  }>,
+): Promise<LocationView> {
+  return apiFetch<LocationView>(`/api/v1/locations/${id}`, {
+    method: 'PUT',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function fetchNumberingRules(): Promise<NumberingRuleView[]> {
+  return apiFetch<NumberingRuleView[]>('/api/v1/numbering-rules');
+}
+
+export async function uploadAttachment(input: {
+  fileName: string;
+  mimeType?: string | null;
+  contentBase64: string;
+  bizType: string;
+  bizId?: string | null;
+}): Promise<AttachmentView> {
+  return apiFetch<AttachmentView>('/api/v1/attachments', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function fetchAttachments(
+  bizType: string,
+  bizId?: string,
+): Promise<AttachmentView[]> {
+  const q = bizId ? `?bizType=${bizType}&bizId=${bizId}` : `?bizType=${bizType}`;
+  return apiFetch<AttachmentView[]>(`/api/v1/attachments${q}`);
+}

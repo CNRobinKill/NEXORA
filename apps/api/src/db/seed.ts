@@ -80,6 +80,36 @@ const PERMISSION_NAMES: Record<string, string> = {
   'purchase:view': '查看采购',
   'purchase:receive': '采购签收入库',
   'dashboard:procurement': '采购监控看板',
+  'plant:read': '查看工厂',
+  'plant:create': '创建工厂',
+  'plant:update': '修改工厂',
+  'plant:disable': '停用工厂',
+  'location:read': '查看库位',
+  'location:create': '创建库位',
+  'location:update': '修改库位',
+  'location:disable': '停用库位',
+  'attachment:read': '查看附件',
+  'attachment:upload': '上传附件',
+  'lot:view': '查看批次',
+  'stock:transfer': '库存调拨',
+  'stock:count': '库存盘点',
+  'receipt:create': '创建收货单',
+  'receipt:accept': '收货验收',
+  'purchase:return': '采购退货',
+  'recipe:view': '查看配方',
+  'recipe:manage': '管理配方',
+  'routing:view': '查看工艺路线',
+  'routing:manage': '管理工艺路线',
+  'equipment:view': '查看设备',
+  'equipment:manage': '管理设备',
+  'production:record': '生产记录',
+  'quality:view': '查看质量',
+  'quality:manage': '管理检验标准',
+  'quality:inspect': '执行检验',
+  'quality:approve': '质量处置审批',
+  'delivery:create': '创建发货单',
+  'sales:return': '销售退货',
+  'cost:view': '查看生产成本',
 };
 
 /**
@@ -406,11 +436,42 @@ export const MATERIAL_ROLE_GRANTS = [
   },
 ] as const;
 
+/** One-time grants for the standard version (2026-12-14, batches 1–6). */
+export const STD_VERSION_ROLE_GRANTS = [
+  {
+    key: '20261214_std_purchase_role',
+    roleCode: 'purchase',
+    codes: [
+      'receipt:create', 'purchase:return', 'lot:view', 'quality:view',
+      'attachment:read', 'attachment:upload', 'plant:read', 'location:read',
+    ],
+  },
+  {
+    key: '20261214_std_warehouse_role',
+    roleCode: 'warehouse',
+    codes: [
+      'lot:view', 'stock:transfer', 'stock:count', 'receipt:create', 'receipt:accept',
+      'attachment:read', 'attachment:upload', 'production:record',
+      'quality:view', 'quality:inspect', 'plant:read', 'location:read',
+      'workorder:create', 'workorder:edit',
+    ],
+  },
+  {
+    key: '20261214_std_sales_role',
+    roleCode: 'sales',
+    codes: [
+      'delivery:create', 'sales:return', 'lot:view', 'cost:view',
+      'attachment:read', 'attachment:upload', 'material:view', 'stock:view',
+    ],
+  },
+] as const;
+
 /** Every one-time role grant, applied in order by MigrationService. */
 export const ONE_TIME_ROLE_GRANTS = [
   PURCHASE_ROLE_NEW_CODES_GRANT,
   ...ENTERPRISE_BILLING_ROLE_GRANTS,
   ...MATERIAL_ROLE_GRANTS,
+  ...STD_VERSION_ROLE_GRANTS,
 ] as const;
 
 export interface PermissionSeed {
@@ -460,6 +521,8 @@ export const ROLE_SEEDS: RoleSeed[] = [
       P.ENTERPRISE_READ, P.ENTERPRISE_CREATE, P.ENTERPRISE_UPDATE, P.ENTERPRISE_DISABLE,
       P.BILLING_READ, P.BILLING_CREATE, P.BILLING_UPDATE, P.BILLING_DISABLE,
       P.MATERIAL_CREATE, P.MATERIAL_SUBMIT, P.MATERIAL_EDIT,
+      P.RECEIPT_CREATE, P.LOT_VIEW, P.ATTACHMENT_READ, P.ATTACHMENT_UPLOAD,
+      P.QUALITY_VIEW, P.PURCHASE_RETURN, P.PLANT_READ, P.LOCATION_READ,
     ],
   },
   {
@@ -469,6 +532,10 @@ export const ROLE_SEEDS: RoleSeed[] = [
     permissions: [
       P.STOCK_VIEW, P.STOCK_ADJUST, P.STOCK_SCRAP, P.PICKING_CONFIRM,
       P.MATERIAL_VIEW, P.BOM_VIEW, P.PRODUCT_READ, P.WAREHOUSE_READ, P.INVENTORY_READ,
+      P.LOT_VIEW, P.STOCK_TRANSFER, P.STOCK_COUNT, P.RECEIPT_CREATE, P.RECEIPT_ACCEPT,
+      P.ATTACHMENT_READ, P.ATTACHMENT_UPLOAD, P.PRODUCTION_RECORD,
+      P.QUALITY_VIEW, P.QUALITY_INSPECT, P.PLANT_READ, P.LOCATION_READ,
+      P.WORKORDER_CREATE, P.WORKORDER_EDIT,
     ],
   },
   {
@@ -477,7 +544,9 @@ export const ROLE_SEEDS: RoleSeed[] = [
     description: '客户与销售单',
     permissions: [
       P.SALES_READ, P.SALES_CREATE, P.CUSTOMER_READ, P.CUSTOMER_CREATE,
-      P.CUSTOMER_UPDATE, P.PRODUCT_READ,
+      P.CUSTOMER_UPDATE, P.PRODUCT_READ, P.DELIVERY_CREATE, P.SALES_RETURN,
+      P.LOT_VIEW, P.ATTACHMENT_READ, P.ATTACHMENT_UPLOAD, P.COST_VIEW,
+      P.MATERIAL_VIEW, P.STOCK_VIEW,
     ],
   },
   {
