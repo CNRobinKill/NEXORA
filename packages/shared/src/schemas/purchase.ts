@@ -317,6 +317,10 @@ export const purchaseOrderItemSchema = z.object({
   sourcePrId: z.string().uuid().nullable(),
   sourcePrItemId: z.string().uuid().nullable(),
   sourcePrNo: z.string().nullable(),
+  /** Material master-data link (design 2026-12-14): code is a snapshot; status is live. */
+  materialId: z.string().uuid().nullable(),
+  materialCode: z.string().nullable(),
+  materialStatus: z.string().nullable(),
 });
 export type PurchaseOrderItem = z.infer<typeof purchaseOrderItemSchema>;
 
@@ -376,6 +380,8 @@ export const createPurchaseOrderItemRequestSchema = z.object({
   lineDeliveryDate: dateString.optional(),
   /** When set, this line is sourced from that approved purchase-requisition line. */
   sourcePrItemId: z.string().uuid().optional(),
+  /** Material master-data link (design 2026-12-14): active or draft materials only. */
+  materialId: z.string().uuid().optional(),
 });
 export type CreatePurchaseOrderItemRequest = z.infer<typeof createPurchaseOrderItemRequestSchema>;
 
@@ -466,6 +472,10 @@ export const purchaseRequisitionItemSchema = z.object({
   remarks: z.string().nullable(),
   lineStatus: prLineStatusSchema,
   linkedOrders: z.array(prLinkedOrderSchema),
+  /** Material master-data link (design 2026-12-14): code is a snapshot; status is live. */
+  materialId: z.string().uuid().nullable(),
+  materialCode: z.string().nullable(),
+  materialStatus: z.string().nullable(),
 });
 export type PurchaseRequisitionItem = z.infer<typeof purchaseRequisitionItemSchema>;
 
@@ -504,6 +514,8 @@ export const createPurchaseRequisitionItemRequestSchema = z.object({
   suggestedSupplierId: z.string().uuid().optional(),
   needDate: dateString.optional(),
   remarks: z.string().trim().max(500).optional(),
+  /** Material master-data link (design 2026-12-14): active or draft materials only. */
+  materialId: z.string().uuid().optional(),
 });
 export type CreatePurchaseRequisitionItemRequest = z.infer<
   typeof createPurchaseRequisitionItemRequestSchema
@@ -551,5 +563,8 @@ export const availablePrLineSchema = z.object({
   quantityOrdered: z.string(),
   quantityRemaining: z.string(),
   needDate: z.string().nullable(),
+  materialId: z.string().uuid().nullable(),
+  materialCode: z.string().nullable(),
+  materialStatus: z.string().nullable(),
 });
 export type AvailablePrLine = z.infer<typeof availablePrLineSchema>;

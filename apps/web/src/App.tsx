@@ -56,6 +56,7 @@ import {
   ManufacturersPage,
   SuppliersPage,
 } from './master-data';
+import { MaterialsPage } from './materials';
 
 const { Header, Sider, Content } = Layout;
 const { Title, Paragraph, Text } = Typography;
@@ -63,6 +64,7 @@ const { Title, Paragraph, Text } = Typography;
 type PageKey =
   | 'home'
   | 'products'
+  | 'materials'
   | 'admin'
   | 'purchase-orders'
   | 'purchase-requisitions'
@@ -122,6 +124,7 @@ export default function App() {
   }
 
   const masterDataChildren = [
+    ...(has(user, 'material:view') ? [{ key: 'materials', label: '物料主数据' }] : []),
     ...(has(user, 'product:read') ? [{ key: 'products', label: '商品' }] : []),
     ...(has(user, 'supplier:read') ? [{ key: 'suppliers', label: '供应商维护' }] : []),
     ...(has(user, 'manufacturer:read') ? [{ key: 'manufacturers', label: '制造工厂维护' }] : []),
@@ -275,6 +278,7 @@ export default function App() {
               </Paragraph>
             </Card>
           )}
+          {page === 'materials' && <MaterialsPage user={user} />}
           {page === 'products' && <ProductsPage user={user} />}
           {page === 'suppliers' && <SuppliersPage user={user} />}
           {page === 'manufacturers' && <ManufacturersPage user={user} />}

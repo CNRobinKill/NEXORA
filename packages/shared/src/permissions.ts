@@ -67,6 +67,12 @@ export const PERMISSIONS = {
   FINANCE_READ: 'finance:read',
   FINANCE_CREATE: 'finance:create',
   FINANCE_APPROVE: 'finance:approve',
+  // Material master data (design 2026-12-14): one code per action, approve
+  // always separate from create/submit (same口径 as purchase requisitions).
+  MATERIAL_CREATE: 'material:create',
+  MATERIAL_SUBMIT: 'material:submit',
+  MATERIAL_APPROVE: 'material:approve',
+  MATERIAL_EDIT: 'material:edit',
   // Step-1 business flow (BOM → work order → picking), added in module 1 from
   // the step-1 flow draft v3 "权限设计": one code per action, never per person.
   MATERIAL_VIEW: 'material:view',

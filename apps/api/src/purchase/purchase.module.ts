@@ -5,6 +5,7 @@ import {
   DictionariesController,
   EnterpriseEntitiesController,
   ManufacturersController,
+  MaterialsController,
   OptionTypesController,
   PurchaseOrdersController,
   PurchaseRequisitionsController,
@@ -15,6 +16,7 @@ import { PurchaseMasterDataService } from './purchase-master-data.service';
 import { PurchaseRequisitionsService } from './purchase-requisitions.service';
 import { DictionariesService } from './dictionaries.service';
 import { DocumentPdfService } from './document-pdf.service';
+import { MaterialsService } from './materials.service';
 
 /**
  * Purchasing (PO design 2026-12-04 + PR/dictionary design 2026-12-04):
@@ -33,6 +35,7 @@ import { DocumentPdfService } from './document-pdf.service';
     BillingProfilesController,
     OptionTypesController,
     DictionariesController,
+    MaterialsController,
   ],
   providers: [
     PurchaseOrdersService,
@@ -40,6 +43,7 @@ import { DocumentPdfService } from './document-pdf.service';
     PurchaseRequisitionsService,
     DictionariesService,
     DocumentPdfService,
+    MaterialsService,
   ],
 })
 export class PurchaseModule {}

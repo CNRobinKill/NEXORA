@@ -18,6 +18,7 @@ import {
 } from '@nexora/shared';
 import { DatabaseService } from '../db/database.service';
 import { AuditService } from '../audit/audit.service';
+import { MaterialsService } from './materials.service';
 
 interface PrRow {
   id: string;
@@ -55,6 +56,9 @@ interface PrItemRow {
   need_date: string | null;
   remarks: string | null;
   line_closed: boolean;
+  material_id: string | null;
+  material_code: string | null;
+  material_status?: string | null;
   [key: string]: unknown;
 }
 
@@ -81,7 +85,8 @@ const ITEM_COLUMNS = `id, line_no, product_id, product_name, spec_grade, manufac
   manufacturer_name, quantity_requested::text AS quantity_requested,
   quantity_ordered::text AS quantity_ordered, unit,
   estimated_unit_price::text AS estimated_unit_price, suggested_supplier_id,
-  suggested_supplier_name, need_date::text AS need_date, remarks, line_closed`;
+  suggested_supplier_name, need_date::text AS need_date, remarks, line_closed, material_id,
+  material_code`;
 
 function lineStatus(row: PrItemRow): PrLineStatus {
   if (row.line_closed) return 'closed';
@@ -112,6 +117,9 @@ function toItem(row: PrItemRow, linked: PurchaseRequisitionItem['linkedOrders'])
     remarks: row.remarks,
     lineStatus: lineStatus(row),
     linkedOrders: linked,
+    materialId: row.material_id,
+    materialCode: row.material_code,
+    materialStatus: row.material_status ?? null,
   };
 }
 
@@ -157,6 +165,7 @@ export class PurchaseRequisitionsService {
   constructor(
     private readonly db: DatabaseService,
     private readonly audit: AuditService,
+    private readonly materials: MaterialsService,
   ) {}
 
   async list(query: PaginationQuery): Promise<Paginated<PurchaseRequisitionListItem>> {
@@ -201,6 +210,19 @@ export class PurchaseRequisitionsService {
        WHERE purchase_requisition_id = $1 AND deleted_at IS NULL ORDER BY line_no`,
       [id],
     );
+    // Live material status (design 2026-12-14): code is a line snapshot,
+    // status is read live so draft-material lines stay flagged 未启用.
+    const materialIds = [...new Set(itemRows.map((r) => r.material_id).filter(Boolean))];
+    if (materialIds.length > 0) {
+      const statuses = await this.db.query<{ id: string; status: string }>(
+        `SELECT id, status FROM materials WHERE id = ANY($1::uuid[])`,
+        [materialIds],
+      );
+      const byId = new Map(statuses.map((s) => [s.id, s.status]));
+      for (const itemRow of itemRows) {
+        itemRow.material_status = itemRow.material_id ? (byId.get(itemRow.material_id) ?? null) : null;
+      }
+    }
     const linkedRows = itemRows.length
       ? await this.db.query<LinkedOrderRow>(
           `SELECT poi.source_pr_item_id AS pr_item_id, po.id AS po_id, po.po_no,
@@ -283,7 +305,14 @@ export class PurchaseRequisitionsService {
           }
           manufacturerName = manufacturer.name;
         }
-        return { ...item, suggestedSupplierName, manufacturerName };
+        // Material link (design 2026-12-14): active or draft materials
+        // only; the material code is snapshotted onto the line.
+        let materialCode: string | null = null;
+        if (item.materialId) {
+          const usable = await this.materials.assertUsableForDocument(item.materialId);
+          materialCode = usable.code;
+        }
+        return { ...item, suggestedSupplierName, manufacturerName, materialCode };
       }),
     );
 
@@ -319,8 +348,8 @@ export class PurchaseRequisitionsService {
              purchase_requisition_id, line_no, product_id, product_name, spec_grade,
              manufacturer_id, manufacturer_name, quantity_requested, unit,
              estimated_unit_price, suggested_supplier_id, suggested_supplier_name,
-             need_date, remarks, created_by)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+             need_date, remarks, material_id, material_code, created_by)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
           [
             prId,
             index + 1,
@@ -336,6 +365,8 @@ export class PurchaseRequisitionsService {
             item.suggestedSupplierName,
             item.needDate ?? parsed.expectedDate ?? null,
             item.remarks ?? null,
+            item.materialId ?? null,
+            item.materialCode,
             actorId,
           ],
         );
@@ -476,10 +507,12 @@ export class PurchaseRequisitionsService {
       `SELECT ${ITEM_COLUMNS.split(', ')
         .map((col) => `i.${col}`)
         .join(', ')},
+        mt.status AS material_status,
         pr.id AS pr_id, pr.pr_no, pr.request_date::text AS request_date,
         pr.department, pr.purpose
        FROM purchase_requisition_items i
        JOIN purchase_requisitions pr ON pr.id = i.purchase_requisition_id
+       LEFT JOIN materials mt ON mt.id = i.material_id
        WHERE pr.status = 'approved' AND pr.deleted_at IS NULL
          AND i.deleted_at IS NULL AND i.line_closed = false
          AND i.quantity_ordered < i.quantity_requested
@@ -501,6 +534,9 @@ export class PurchaseRequisitionsService {
       quantityOrdered: row.quantity_ordered,
       quantityRemaining: subtractQuantities(row.quantity_requested, row.quantity_ordered),
       needDate: row.need_date,
+      materialId: row.material_id,
+      materialCode: row.material_code,
+      materialStatus: row.material_status ?? null,
     }));
   }
 }

@@ -20,6 +20,16 @@ import type {
   EnterpriseEntity,
   LoginResponse,
   Manufacturer,
+  Material,
+  MaterialDuplicateCheckResult,
+  MaterialGroup,
+  CreateMaterialGroupRequest,
+  CreateMaterialRequest,
+  ApproveMaterialRequest,
+  UpdateCategoryProfileRequest,
+  UpdateMaterialGroupRequest,
+  UpdateMaterialRequest,
+  PurchaseCategoryProfile,
   OptionType,
   Paginated,
   PermissionView,
@@ -520,6 +530,116 @@ export async function downloadPurchaseOrderPdf(id: string, poNo: string): Promis
 
 export async function downloadPurchaseRequisitionPdf(id: string, prNo: string): Promise<void> {
   return downloadFile(`/api/v1/purchase-requisitions/${id}/pdf`, `${prNo}.pdf`);
+}
+
+// --------------------------------------------------------- material master data
+export async function fetchMaterials(params?: {
+  keyword?: string;
+  status?: string;
+  category?: string;
+}): Promise<Paginated<Material>> {
+  const q = new URLSearchParams({ page: '1', pageSize: '200' });
+  if (params?.keyword) q.set('keyword', params.keyword);
+  if (params?.status) q.set('status', params.status);
+  if (params?.category) q.set('category', params.category);
+  return apiFetch<Paginated<Material>>(`/api/v1/materials?${q.toString()}`);
+}
+
+/** Selector source for PR/PO line editors: active materials only. */
+export async function fetchActiveMaterials(): Promise<Material[]> {
+  return apiFetch<Material[]>('/api/v1/materials/active');
+}
+
+export async function fetchMaterial(id: string): Promise<Material> {
+  return apiFetch<Material>(`/api/v1/materials/${id}`);
+}
+
+export async function createMaterial(input: CreateMaterialRequest): Promise<Material> {
+  return apiFetch<Material>('/api/v1/materials', {
+    method: 'POST',
+    headers: { 'Idempotency-Key': crypto.randomUUID() },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function updateMaterial(id: string, input: UpdateMaterialRequest): Promise<Material> {
+  return apiFetch<Material>(`/api/v1/materials/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function submitMaterial(id: string): Promise<Material> {
+  return apiFetch<Material>(`/api/v1/materials/${id}/submit`, { method: 'POST' });
+}
+
+export async function approveMaterial(
+  id: string,
+  input: ApproveMaterialRequest,
+): Promise<Material> {
+  return apiFetch<Material>(`/api/v1/materials/${id}/approve`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function deleteMaterial(id: string): Promise<{ id: string; deleted: boolean }> {
+  return apiFetch<{ id: string; deleted: boolean }>(`/api/v1/materials/${id}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function checkMaterialDuplicate(params: {
+  name: string;
+  specModel?: string;
+  manufacturerId?: string;
+  excludeId?: string;
+}): Promise<MaterialDuplicateCheckResult> {
+  const q = new URLSearchParams({ name: params.name });
+  if (params.specModel) q.set('specModel', params.specModel);
+  if (params.manufacturerId) q.set('manufacturerId', params.manufacturerId);
+  if (params.excludeId) q.set('excludeId', params.excludeId);
+  return apiFetch<MaterialDuplicateCheckResult>(
+    `/api/v1/materials/check-duplicate?${q.toString()}`,
+  );
+}
+
+export async function fetchMaterialProfiles(): Promise<PurchaseCategoryProfile[]> {
+  return apiFetch<PurchaseCategoryProfile[]>('/api/v1/materials/profiles');
+}
+
+export async function updateMaterialProfile(
+  category: string,
+  input: UpdateCategoryProfileRequest,
+): Promise<PurchaseCategoryProfile> {
+  return apiFetch<PurchaseCategoryProfile>(`/api/v1/materials/profiles/${category}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function fetchMaterialGroups(category?: string): Promise<MaterialGroup[]> {
+  const q = category ? `?category=${encodeURIComponent(category)}` : '';
+  return apiFetch<MaterialGroup[]>(`/api/v1/materials/groups${q}`);
+}
+
+export async function createMaterialGroup(
+  input: CreateMaterialGroupRequest,
+): Promise<MaterialGroup> {
+  return apiFetch<MaterialGroup>('/api/v1/materials/groups', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function updateMaterialGroup(
+  id: string,
+  input: UpdateMaterialGroupRequest,
+): Promise<MaterialGroup> {
+  return apiFetch<MaterialGroup>(`/api/v1/materials/groups/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
 }
 
 export async function fetchRoles(): Promise<RoleView[]> {

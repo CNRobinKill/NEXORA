@@ -5,10 +5,12 @@ import { DatabaseService } from './database.service';
 import { MIGRATIONS } from './migrations';
 import {
   ARCHIVE_TYPE_SEEDS,
+  CATEGORY_PROFILE_SEEDS,
   DELIVERY_WAREHOUSE_SEEDS,
   DICTIONARY_OPTION_SEEDS,
   DICTIONARY_TYPE_SEEDS,
   ENTERPRISE_ENTITY_SEEDS,
+  MATERIAL_GROUP_SEEDS,
   ONE_TIME_ROLE_GRANTS,
   PERMISSION_SEEDS,
   ROLE_SEEDS,
@@ -107,6 +109,7 @@ export class MigrationService implements OnModuleInit {
 
     await this.seedPurchaseMasterData();
     await this.seedDictionaries();
+    await this.seedMaterialMasterData();
     await this.syncAdminRolePermissions();
     await this.applyOneTimeRoleGrants();
     await this.seedAdmin();
@@ -145,6 +148,49 @@ export class MigrationService implements OnModuleInit {
            create_permission = EXCLUDED.create_permission, sort_order = EXCLUDED.sort_order,
            updated_at = now()`,
         [type.code, type.name, type.createPermission, type.sortOrder],
+      );
+    }
+  }
+
+  /**
+   * Material master data seeds (design 2026-12-14): category profiles and
+   * material groups are insert-only — defaults an admin later edits in the
+   * maintenance UI are never overwritten by a restart.
+   */
+  private async seedMaterialMasterData(): Promise<void> {
+    for (const profile of CATEGORY_PROFILE_SEEDS) {
+      await this.db.query(
+        `INSERT INTO purchase_category_profiles (
+           category, category_name, code_prefix,
+           default_is_stock_managed, default_is_mrp, default_is_bom_allowed,
+           default_is_batch_managed, default_is_serial_managed,
+           default_is_quality_inspection, default_is_asset,
+           default_valuation_method, default_tax_rate, processes, sort_order)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14)
+         ON CONFLICT (category) DO NOTHING`,
+        [
+          profile.category,
+          profile.categoryName,
+          profile.codePrefix,
+          profile.defaults.stock,
+          profile.defaults.mrp,
+          profile.defaults.bom,
+          profile.defaults.batch,
+          profile.defaults.serial,
+          profile.defaults.qc,
+          profile.defaults.asset,
+          profile.valuationMethod,
+          profile.taxRate,
+          JSON.stringify(profile.processes),
+          profile.sortOrder,
+        ],
+      );
+    }
+    for (const group of MATERIAL_GROUP_SEEDS) {
+      await this.db.query(
+        `INSERT INTO material_groups (category, code, name, sort_order, remarks)
+         VALUES ($1, $2, $3, $4, $5) ON CONFLICT (category, code) DO NOTHING`,
+        [group.category, group.code, group.name, group.sortOrder, group.remarks ?? null],
       );
     }
   }

@@ -62,6 +62,10 @@ const PERMISSION_NAMES: Record<string, string> = {
   'finance:approve': '财务审批',
   'material:view': '查看物料',
   'material:manage': '管理物料',
+  'material:create': '创建物料',
+  'material:submit': '提交物料审批',
+  'material:approve': '审批物料',
+  'material:edit': '修改物料',
   'bom:view': '查看 BOM',
   'bom:manage': '管理 BOM',
   'workorder:create': '创建工单',
@@ -141,14 +145,24 @@ export const DICTIONARY_TYPE_SEEDS: DictionaryTypeSeed[] = [
   { code: 'incoterms', name: '交货方式', createPermission: 'dictionary:create', sortOrder: 3 },
   { code: 'unit', name: '单位', createPermission: 'dictionary:create', sortOrder: 4 },
   { code: 'packaging', name: '包装形式', createPermission: 'dictionary:create', sortOrder: 5 },
+  // Material master data (design 2026-12-14 §五): tax rates are a closed
+  // dictionary set; GL accounts and cost centers stay dictionary-maintained
+  // free values until finance provides the real chart (seeded labels are
+  // placeholders, editable in 字典维护 without a redeploy).
+  { code: 'tax_rate', name: '税率', createPermission: 'dictionary:create', sortOrder: 6 },
+  { code: 'gl_account', name: '会计科目', createPermission: 'dictionary:create', sortOrder: 7 },
+  { code: 'cost_center', name: '成本中心', createPermission: 'dictionary:create', sortOrder: 8 },
 ];
 
 export const DICTIONARY_OPTION_SEEDS: Record<string, string[]> = {
   currency: ['RMB', 'USD', 'EUR', 'HKD', 'JPY'],
   payment_terms: ['票到发货', '款到发货', '先款后货', '当月结', '月结30天', '现金+银承', '银承'],
   incoterms: ['DDP 买方指定仓库', 'DDP', 'DAP', 'FOB', 'EXW', 'CIF'],
-  unit: ['kg', 't', 'L', '张', '卷', '桶', '箱', '包', 'm', '㎡', '件'],
+  unit: ['kg', 't', 'L', '张', '卷', '桶', '箱', '包', 'm', '㎡', '件', '个', '台', '套', '次', '项', '月'],
   packaging: ['220kg/drum', '25kg/bag', '200kg/drum', '散装'],
+  tax_rate: ['0%', '3%', '6%', '9%', '13%'],
+  gl_account: ['原材料', '库存商品', '周转材料', '固定资产', '管理费用', '制造费用', '销售费用'],
+  cost_center: ['生产部', '仓库', '行政部', '设备部', '质量部', '销售部'],
 };
 
 /** Archive option categories and the permission code that creates their records. */
@@ -238,10 +252,165 @@ export const ENTERPRISE_BILLING_ROLE_GRANTS = [
   },
 ] as const;
 
+/**
+ * Material master data seeds (design 2026-12-14 §一/§三/§四): the eight
+ * category profiles carry the default control-flag matrix and the process
+ * availability matrix AS DATA; material groups are dictionary-maintained
+ * starting points (the plant may add/rename groups without a redeploy).
+ * Insert-only in MigrationService — maintenance-UI edits survive restarts.
+ */
+export interface CategoryProfileSeed {
+  category: string;
+  categoryName: string;
+  codePrefix: string;
+  defaults: {
+    stock: boolean;
+    mrp: boolean;
+    bom: boolean;
+    batch: boolean;
+    serial: boolean;
+    qc: boolean;
+    asset: boolean;
+  };
+  valuationMethod: string;
+  taxRate: string;
+  processes: Record<string, boolean>;
+  sortOrder: number;
+}
+
+const PROC_GOODS = {
+  requisition: true, purchaseOrder: true, receiving: true, stockIn: true,
+  issue: true, expensePosting: false, assetCapitalization: false, returns: true,
+};
+
+export const CATEGORY_PROFILE_SEEDS: CategoryProfileSeed[] = [
+  {
+    category: 'raw_material', categoryName: '原材料', codePrefix: 'YL',
+    defaults: { stock: true, mrp: true, bom: true, batch: true, serial: false, qc: true, asset: false },
+    valuationMethod: 'moving_average', taxRate: '13', processes: PROC_GOODS, sortOrder: 1,
+  },
+  {
+    category: 'auxiliary', categoryName: '辅助材料', codePrefix: 'FZ',
+    defaults: { stock: true, mrp: false, bom: false, batch: false, serial: false, qc: false, asset: false },
+    valuationMethod: 'moving_average', taxRate: '13', processes: PROC_GOODS, sortOrder: 2,
+  },
+  {
+    category: 'packaging', categoryName: '包装材料', codePrefix: 'BZ',
+    defaults: { stock: true, mrp: true, bom: false, batch: false, serial: false, qc: false, asset: false },
+    valuationMethod: 'moving_average', taxRate: '13', processes: PROC_GOODS, sortOrder: 3,
+  },
+  {
+    category: 'spare_parts', categoryName: '备品备件', codePrefix: 'BJ',
+    defaults: { stock: true, mrp: false, bom: false, batch: false, serial: false, qc: false, asset: false },
+    valuationMethod: 'moving_average', taxRate: '13', processes: PROC_GOODS, sortOrder: 4,
+  },
+  {
+    category: 'tooling', categoryName: '工装工具', codePrefix: 'GZ',
+    defaults: { stock: true, mrp: false, bom: false, batch: false, serial: false, qc: false, asset: false },
+    valuationMethod: 'moving_average', taxRate: '13',
+    processes: { ...PROC_GOODS, assetCapitalization: true }, sortOrder: 5,
+  },
+  {
+    // Dual mode (design §三): the profile default is the non-stock expense
+    // mode; a material flips is_stock_managed on for the stock-issue mode.
+    // Processes therefore list the union of both modes.
+    category: 'office_supplies', categoryName: '办公用品', codePrefix: 'BG',
+    defaults: { stock: false, mrp: false, bom: false, batch: false, serial: false, qc: false, asset: false },
+    valuationMethod: 'expense', taxRate: '13',
+    processes: { ...PROC_GOODS, expensePosting: true }, sortOrder: 6,
+  },
+  {
+    category: 'fixed_asset', categoryName: '固定资产', codePrefix: 'ZC',
+    defaults: { stock: false, mrp: false, bom: false, batch: false, serial: true, qc: true, asset: true },
+    valuationMethod: 'asset_card', taxRate: '13',
+    processes: {
+      requisition: true, purchaseOrder: true, receiving: true, stockIn: false,
+      issue: false, expensePosting: false, assetCapitalization: true, returns: true,
+    },
+    sortOrder: 7,
+  },
+  {
+    category: 'service', categoryName: '服务', codePrefix: 'FW',
+    defaults: { stock: false, mrp: false, bom: false, batch: false, serial: false, qc: true, asset: false },
+    valuationMethod: 'expense', taxRate: '6',
+    processes: {
+      requisition: true, purchaseOrder: true, receiving: true, stockIn: false,
+      issue: false, expensePosting: true, assetCapitalization: false, returns: false,
+    },
+    sortOrder: 8,
+  },
+];
+
+export interface MaterialGroupSeed {
+  category: string;
+  code: string;
+  name: string;
+  sortOrder: number;
+  remarks?: string;
+}
+
+export const MATERIAL_GROUP_SEEDS: MaterialGroupSeed[] = [
+  // 原材料 (PP now; 铜箔 reserved for the later CCL phase, design §一)
+  { category: 'raw_material', code: 'GB', name: '玻璃布', sortOrder: 1 },
+  { category: 'raw_material', code: 'SZ', name: '树脂', sortOrder: 2 },
+  { category: 'raw_material', code: 'HJ', name: '胶液化工品', sortOrder: 3 },
+  { category: 'raw_material', code: 'TB', name: '铜箔', sortOrder: 4, remarks: 'CCL 预留：当前只产 PP，先建分类不开业务' },
+  { category: 'raw_material', code: 'QT', name: '其他原材料', sortOrder: 9 },
+  // 辅助材料
+  { category: 'auxiliary', code: 'TM', name: '脱模/清洗剂', sortOrder: 1 },
+  { category: 'auxiliary', code: 'GL', name: '过滤材料', sortOrder: 2 },
+  { category: 'auxiliary', code: 'QT', name: '其他辅料', sortOrder: 9 },
+  // 包装材料
+  { category: 'packaging', code: 'ZX', name: '纸箱', sortOrder: 1 },
+  { category: 'packaging', code: 'BD', name: '编织袋', sortOrder: 2 },
+  { category: 'packaging', code: 'TG', name: '铁架/塑料管（回收类）', sortOrder: 3 },
+  { category: 'packaging', code: 'BQ', name: '标签', sortOrder: 4 },
+  { category: 'packaging', code: 'QT', name: '其他包装', sortOrder: 9 },
+  // 备品备件
+  { category: 'spare_parts', code: 'DJ', name: '电机电气', sortOrder: 1 },
+  { category: 'spare_parts', code: 'ZC', name: '轴承传动', sortOrder: 2 },
+  { category: 'spare_parts', code: 'MF', name: '密封件', sortOrder: 3 },
+  { category: 'spare_parts', code: 'QT', name: '其他备件', sortOrder: 9 },
+  // 工装工具
+  { category: 'tooling', code: 'MJ', name: '模具', sortOrder: 1 },
+  { category: 'tooling', code: 'DJ', name: '刀具', sortOrder: 2 },
+  { category: 'tooling', code: 'LJ', name: '量具', sortOrder: 3 },
+  { category: 'tooling', code: 'QT', name: '其他工装', sortOrder: 9 },
+  // 办公用品
+  { category: 'office_supplies', code: 'WJ', name: '办公文具', sortOrder: 1 },
+  { category: 'office_supplies', code: 'HC', name: '办公耗材', sortOrder: 2 },
+  { category: 'office_supplies', code: 'QT', name: '其他办公用品', sortOrder: 9 },
+  // 固定资产
+  { category: 'fixed_asset', code: 'SB', name: '生产设备', sortOrder: 1 },
+  { category: 'fixed_asset', code: 'IT', name: '电脑及IT设备', sortOrder: 2 },
+  { category: 'fixed_asset', code: 'DY', name: '打印机及办公设备', sortOrder: 3 },
+  { category: 'fixed_asset', code: 'QT', name: '其他资产', sortOrder: 9 },
+  // 服务
+  { category: 'service', code: 'YS', name: '运输服务', sortOrder: 1 },
+  { category: 'service', code: 'WX', name: '维修服务', sortOrder: 2 },
+  { category: 'service', code: 'JY', name: '校验检测服务', sortOrder: 3 },
+  { category: 'service', code: 'WB', name: '外包加工', sortOrder: 4 },
+  { category: 'service', code: 'QT', name: '其他服务', sortOrder: 9 },
+];
+
+/**
+ * One-time grants for the material module (design 2026-12-14): purchase
+ * maintains materials end-to-end except approval (kept separate, per the
+ * one-code-per-action rule); warehouse only views.
+ */
+export const MATERIAL_ROLE_GRANTS = [
+  {
+    key: '20261214_material_purchase_role',
+    roleCode: 'purchase',
+    codes: ['material:create', 'material:submit', 'material:edit'],
+  },
+] as const;
+
 /** Every one-time role grant, applied in order by MigrationService. */
 export const ONE_TIME_ROLE_GRANTS = [
   PURCHASE_ROLE_NEW_CODES_GRANT,
   ...ENTERPRISE_BILLING_ROLE_GRANTS,
+  ...MATERIAL_ROLE_GRANTS,
 ] as const;
 
 export interface PermissionSeed {
@@ -290,6 +459,7 @@ export const ROLE_SEEDS: RoleSeed[] = [
       P.MANUFACTURER_DISABLE,
       P.ENTERPRISE_READ, P.ENTERPRISE_CREATE, P.ENTERPRISE_UPDATE, P.ENTERPRISE_DISABLE,
       P.BILLING_READ, P.BILLING_CREATE, P.BILLING_UPDATE, P.BILLING_DISABLE,
+      P.MATERIAL_CREATE, P.MATERIAL_SUBMIT, P.MATERIAL_EDIT,
     ],
   },
   {

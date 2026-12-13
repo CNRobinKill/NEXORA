@@ -15,7 +15,6 @@ import {
   message,
 } from 'antd';
 import type {
-  Product,
   PurchaseRequisition,
   PurchaseRequisitionListItem,
 } from '@nexora/shared';
@@ -24,13 +23,13 @@ import {
   closePrRemaining,
   createPurchaseRequisition,
   downloadPurchaseRequisitionPdf,
-  fetchProducts,
   fetchPurchaseRequisition,
   fetchPurchaseRequisitions,
   submitPurchaseRequisition,
   type SessionUser,
 } from './api';
 import { ArchiveSelect, CreatableSelect } from './creatable-select';
+import { MaterialPicker } from './material-picker';
 import { DataTable, TableEditor } from './table-editor';
 import { NxDateInput } from './date-input';
 import { hasPerm } from './purchase';
@@ -184,6 +183,10 @@ function PurchaseRequisitionListPage({
 
 interface PrItemDraft {
   productId?: string;
+  /** Material master-data link (design 2026-12-14); status 'draft' shows 未启用. */
+  materialId?: string;
+  materialCode?: string;
+  materialStatus?: string;
   productName: string;
   specGrade: string;
   manufacturerId?: string;
@@ -216,7 +219,6 @@ function PurchaseRequisitionCreatePage({
   onDone: (pr: PurchaseRequisition) => void;
   onCancel: () => void;
 }) {
-  const [products, setProducts] = useState<Product[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [department, setDepartment] = useState('');
   const [requestDate, setRequestDate] = useState(todayString());
@@ -225,10 +227,6 @@ function PurchaseRequisitionCreatePage({
   const [items, setItems] = useState<PrItemDraft[]>([]);
   // TableEditor pattern (design 2026-12-06 §1): editor above, table below.
   const [itemDraft, setItemDraft] = useState<PrItemDraft>(emptyPrItem());
-
-  useEffect(() => {
-    fetchProducts().then((d) => setProducts(d.list)).catch(() => undefined);
-  }, []);
 
   const submit = async (status: 'draft' | 'pending') => {
     if (status === 'pending') {
@@ -255,6 +253,7 @@ function PurchaseRequisitionCreatePage({
           .filter((item) => item.productName || item.quantity)
           .map((item) => ({
             productId: item.productId,
+            materialId: item.materialId,
             productName: item.productName,
             specGrade: item.specGrade || undefined,
             manufacturerId: item.manufacturerId,
@@ -336,24 +335,33 @@ function PurchaseRequisitionCreatePage({
             <Form layout="vertical">
               <Row gutter={12}>
                 <Col xs={24} sm={12} lg={8}>
-                  <Form.Item label="产品（从物料中选择，可选）">
-                    <Select
-                      allowClear
-                      showSearch
-                      placeholder="选择后自动带出名称/规格/单位"
-                      value={d.productId}
-                      optionFilterProp="label"
-                      options={products.map((p) => ({ label: `${p.name}（${p.sku}）`, value: p.id }))}
-                      onChange={(id) => {
-                        const product = products.find((p) => p.id === id);
+                  <Form.Item
+                    label={
+                      <>
+                        物料（只列启用物料，可选）
+                        {d.materialStatus === 'draft' && (
+                          <Tag color="orange" style={{ marginLeft: 8 }}>未启用</Tag>
+                        )}
+                        {d.materialCode && (
+                          <Text type="secondary" style={{ marginLeft: 8 }}>{d.materialCode}</Text>
+                        )}
+                      </>
+                    }
+                  >
+                    <MaterialPicker
+                      value={d.materialId}
+                      onPick={(material) =>
                         patch({
-                          productId: id,
-                          productName: product?.name ?? d.productName,
-                          specGrade: product?.spec ?? d.specGrade,
-                          unit: product?.unit ?? d.unit,
-                        });
-                      }}
-                      style={{ width: '100%' }}
+                          materialId: material?.id,
+                          materialCode: material?.materialCode,
+                          materialStatus: material?.status,
+                          productName: material?.materialName ?? d.productName,
+                          specGrade: material?.specModel ?? d.specGrade,
+                          unit: material?.procurementUnit ?? material?.baseUnit ?? d.unit,
+                          manufacturerId: material?.manufacturerId ?? d.manufacturerId,
+                          manufacturerName: material?.manufacturerName ?? d.manufacturerName,
+                        })
+                      }
                     />
                   </Form.Item>
                 </Col>
@@ -436,7 +444,22 @@ function PurchaseRequisitionCreatePage({
           )}
           columns={[
             { title: '序号', width: 72, ellipsis: false, render: (_, __, index) => index + 1 },
-            { title: '产品名称', width: 190, render: (_, item) => item.productName || '—' },
+            {
+              title: '产品名称',
+              width: 210,
+              ellipsis: false,
+              render: (_, item) => (
+                <Space direction="vertical" size={2}>
+                  <span>{item.productName || '—'}</span>
+                  {item.materialCode && (
+                    <span>
+                      <Tag>{item.materialCode}</Tag>
+                      {item.materialStatus === 'draft' && <Tag color="orange">未启用</Tag>}
+                    </span>
+                  )}
+                </Space>
+              ),
+            },
             { title: '规格型号/等级', width: 140, render: (_, item) => item.specGrade || '—' },
             { title: '制造工厂', width: 160, render: (_, item) => item.manufacturerName || '—' },
             {
@@ -600,7 +623,23 @@ function PurchaseRequisitionDetailPage({
             dataSource={pr.items}
             columns={[
               { title: '序号', dataIndex: 'lineNo', width: 72, ellipsis: false },
-              { title: '产品名称', dataIndex: 'productName', width: 180 },
+              {
+                title: '产品名称',
+                dataIndex: 'productName',
+                width: 200,
+                ellipsis: false,
+                render: (v: string, record) => (
+                  <Space direction="vertical" size={2}>
+                    <span>{v}</span>
+                    {record.materialCode && (
+                      <span>
+                        <Tag>{record.materialCode}</Tag>
+                        {record.materialStatus === 'draft' && <Tag color="orange">未启用</Tag>}
+                      </span>
+                    )}
+                  </Space>
+                ),
+              },
               {
                 title: '规格型号/等级',
                 dataIndex: 'specGrade',

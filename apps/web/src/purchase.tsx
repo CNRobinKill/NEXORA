@@ -28,7 +28,6 @@ import {
   sumMoney,
   type AvailablePrLine,
   type CreatePurchaseOrderRequest,
-  type Product,
   type PurchaseOrder,
   type PurchaseOrderListItem,
 } from '@nexora/shared';
@@ -38,13 +37,13 @@ import {
   downloadPurchaseOrderPdf,
   fetchAllEnterpriseEntities,
   fetchAvailablePrLines,
-  fetchProducts,
   fetchPurchaseOrder,
   fetchPurchaseOrders,
   submitPurchaseOrder,
   type SessionUser,
 } from './api';
 import { ArchiveSelect, CreatableSelect } from './creatable-select';
+import { MaterialPicker } from './material-picker';
 import { DataTable, TableEditor } from './table-editor';
 import { NxDateInput } from './date-input';
 
@@ -262,6 +261,10 @@ function PurchaseOrderListPage({
 
 interface ItemDraft {
   productId?: string;
+  /** Material master-data link (design 2026-12-14); status 'draft' shows 未启用. */
+  materialId?: string;
+  materialCode?: string;
+  materialStatus?: string;
   productName: string;
   specGrade: string;
   casNo: string;
@@ -295,7 +298,6 @@ function PurchaseOrderCreatePage({
   onDone: (order: PurchaseOrder) => void;
   onCancel: () => void;
 }) {
-  const [products, setProducts] = useState<Product[]>([]);
   const [submitting, setSubmitting] = useState(false);
 
   // Step 0 （来源请购单）: approved PR lines available for picking.
@@ -331,7 +333,6 @@ function PurchaseOrderCreatePage({
   const [qualityDocs, setQualityDocs] = useState<string[]>(['COA', 'MSDS']);
 
   useEffect(() => {
-    fetchProducts().then((d) => setProducts(d.list)).catch(() => undefined);
     fetchAvailablePrLines().then(setAvailableLines).catch(() => undefined);
     fetchAllEnterpriseEntities()
       .then((d) => setActiveEntityName(d.list.find((e) => e.isActive)?.name ?? null))
@@ -386,6 +387,9 @@ function PurchaseOrderCreatePage({
           return {
             ...(existing ?? emptyItem()),
             productId: line.productId ?? existing?.productId,
+            materialId: line.materialId ?? existing?.materialId,
+            materialCode: line.materialCode ?? existing?.materialCode,
+            materialStatus: line.materialStatus ?? existing?.materialStatus,
             productName: line.productName,
             specGrade: line.specGrade ?? '',
             quantity: existing?.quantity ?? line.quantityRemaining,
@@ -489,6 +493,7 @@ function PurchaseOrderCreatePage({
         .filter((item) => item.productName || item.quantity || item.unitPriceTaxIncluded)
         .map((item) => ({
           productId: item.productId,
+          materialId: item.materialId,
           productName: item.productName,
           specGrade: item.specGrade || undefined,
           casNo: item.casNo || undefined,
@@ -740,24 +745,31 @@ function PurchaseOrderCreatePage({
             <Form layout="vertical">
               <Row gutter={12}>
                 <Col xs={24} sm={12} lg={8}>
-                  <Form.Item label="产品（从物料中选择，可选）">
-                    <Select
-                      allowClear
-                      showSearch
-                      placeholder="选择后自动带出名称/规格/单位"
-                      value={d.productId}
-                      optionFilterProp="label"
-                      options={products.map((p) => ({ label: `${p.name}（${p.sku}）`, value: p.id }))}
-                      onChange={(id) => {
-                        const product = products.find((p) => p.id === id);
+                  <Form.Item
+                    label={
+                      <>
+                        物料（只列启用物料，可选）
+                        {d.materialStatus === 'draft' && (
+                          <Tag color="orange" style={{ marginLeft: 8 }}>未启用</Tag>
+                        )}
+                        {d.materialCode && (
+                          <Text type="secondary" style={{ marginLeft: 8 }}>{d.materialCode}</Text>
+                        )}
+                      </>
+                    }
+                  >
+                    <MaterialPicker
+                      value={d.materialId}
+                      onPick={(material) =>
                         patch({
-                          productId: id,
-                          productName: product?.name ?? d.productName,
-                          specGrade: product?.spec ?? d.specGrade,
-                          unit: product?.unit ?? d.unit,
-                        });
-                      }}
-                      style={{ width: '100%' }}
+                          materialId: material?.id,
+                          materialCode: material?.materialCode,
+                          materialStatus: material?.status,
+                          productName: material?.materialName ?? d.productName,
+                          specGrade: material?.specModel ?? d.specGrade,
+                          unit: material?.procurementUnit ?? material?.baseUnit ?? d.unit,
+                        })
+                      }
                     />
                   </Form.Item>
                 </Col>
@@ -846,6 +858,12 @@ function PurchaseOrderCreatePage({
               render: (_, item) => (
                 <Space direction="vertical" size={2}>
                   <span>{item.productName || '—'}</span>
+                  {item.materialCode && (
+                    <span>
+                      <Tag>{item.materialCode}</Tag>
+                      {item.materialStatus === 'draft' && <Tag color="orange">未启用</Tag>}
+                    </span>
+                  )}
                   {item.sourcePrNo && (
                     <Tag color="blue">
                       来源请购单 {item.sourcePrNo}
@@ -1071,7 +1089,23 @@ function PurchaseOrderDetailPage({
             dataSource={order.items}
             columns={[
               { title: '序号', dataIndex: 'lineNo', width: 72, ellipsis: false },
-              { title: '产品名称', dataIndex: 'productName', width: 180 },
+              {
+                title: '产品名称',
+                dataIndex: 'productName',
+                width: 200,
+                ellipsis: false,
+                render: (v: string, record) => (
+                  <Space direction="vertical" size={2}>
+                    <span>{v}</span>
+                    {record.materialCode && (
+                      <span>
+                        <Tag>{record.materialCode}</Tag>
+                        {record.materialStatus === 'draft' && <Tag color="orange">未启用</Tag>}
+                      </span>
+                    )}
+                  </Space>
+                ),
+              },
               {
                 title: '规格型号/等级',
                 dataIndex: 'specGrade',

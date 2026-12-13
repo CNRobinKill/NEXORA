@@ -444,4 +444,123 @@ ALTER TABLE enterprise_entities DROP COLUMN IF EXISTS is_default;
 ALTER TABLE billing_profiles ALTER COLUMN tax_no SET NOT NULL;
 `,
   },
+  {
+    // Material master data (design 2026-12-14): one `materials` table for
+    // all eight purchase categories, dictionary-maintained material groups
+    // per category, and the category profiles (default control flags +
+    // process availability) stored as data so the server enforces process
+    // limits from data. Category-specific attributes ride in a JSONB
+    // column keyed by attribute name — the main table does not widen.
+    // PR/PO line items gain a material link (code snapshot + live status).
+    id: '0006_material_master_data',
+    sql: /* sql */ `
+CREATE TABLE IF NOT EXISTS material_groups (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  category TEXT NOT NULL,
+  code TEXT NOT NULL,
+  name TEXT NOT NULL,
+  is_active BOOLEAN NOT NULL DEFAULT true,
+  sort_order INTEGER NOT NULL DEFAULT 100,
+  remarks TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deleted_at TIMESTAMPTZ,
+  created_by UUID,
+  UNIQUE (category, code)
+);
+CREATE INDEX IF NOT EXISTS idx_material_groups_category ON material_groups (category, is_active, sort_order);
+
+CREATE TABLE IF NOT EXISTS purchase_category_profiles (
+  category TEXT PRIMARY KEY,
+  category_name TEXT NOT NULL,
+  code_prefix TEXT NOT NULL,
+  default_is_stock_managed BOOLEAN NOT NULL DEFAULT false,
+  default_is_mrp BOOLEAN NOT NULL DEFAULT false,
+  default_is_bom_allowed BOOLEAN NOT NULL DEFAULT false,
+  default_is_batch_managed BOOLEAN NOT NULL DEFAULT false,
+  default_is_serial_managed BOOLEAN NOT NULL DEFAULT false,
+  default_is_quality_inspection BOOLEAN NOT NULL DEFAULT false,
+  default_is_asset BOOLEAN NOT NULL DEFAULT false,
+  default_valuation_method TEXT NOT NULL DEFAULT 'moving_average',
+  default_tax_rate NUMERIC(5,2) NOT NULL DEFAULT 13,
+  processes JSONB NOT NULL DEFAULT '{}'::jsonb,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deleted_at TIMESTAMPTZ,
+  created_by UUID
+);
+
+CREATE TABLE IF NOT EXISTS materials (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  material_code TEXT NOT NULL UNIQUE,
+  material_name TEXT NOT NULL,
+  spec_model TEXT,
+  manufacturer_model TEXT,
+  manufacturer_id UUID REFERENCES manufacturers(id),
+  manufacturer_name TEXT,
+  purchase_category TEXT NOT NULL,
+  material_group_id UUID NOT NULL REFERENCES material_groups(id),
+  material_type TEXT,
+  source_type TEXT NOT NULL DEFAULT 'purchased'
+    CHECK (source_type IN ('purchased', 'self_made', 'both')),
+  status TEXT NOT NULL DEFAULT 'draft'
+    CHECK (status IN ('draft', 'pending', 'active', 'frozen', 'disabled')),
+  incomplete BOOLEAN NOT NULL DEFAULT false,
+  created_from TEXT NOT NULL DEFAULT 'maintenance',
+  special_flags JSONB NOT NULL DEFAULT '[]'::jsonb,
+  remarks TEXT,
+  base_unit TEXT NOT NULL,
+  procurement_unit TEXT,
+  production_unit TEXT,
+  procurement_conversion_factor NUMERIC(18,6),
+  production_conversion_factor NUMERIC(18,6),
+  package_spec TEXT,
+  is_stock_managed BOOLEAN NOT NULL DEFAULT false,
+  is_mrp BOOLEAN NOT NULL DEFAULT false,
+  is_bom_allowed BOOLEAN NOT NULL DEFAULT false,
+  is_batch_managed BOOLEAN NOT NULL DEFAULT false,
+  is_serial_managed BOOLEAN NOT NULL DEFAULT false,
+  is_quality_inspection BOOLEAN NOT NULL DEFAULT false,
+  is_asset BOOLEAN NOT NULL DEFAULT false,
+  default_warehouse_id UUID REFERENCES delivery_warehouses(id),
+  safety_stock NUMERIC(18,4),
+  min_stock NUMERIC(18,4),
+  max_stock NUMERIC(18,4),
+  shelf_life_days INTEGER,
+  storage_condition TEXT,
+  default_supplier_id UUID REFERENCES suppliers(id),
+  lead_time_days INTEGER,
+  moq NUMERIC(18,4),
+  order_multiple NUMERIC(18,4),
+  valuation_method TEXT NOT NULL DEFAULT 'moving_average',
+  tax_rate NUMERIC(5,2) NOT NULL DEFAULT 13,
+  default_gl_account TEXT,
+  default_cost_center TEXT,
+  pricing_unit TEXT,
+  asset_category TEXT,
+  useful_life_years INTEGER,
+  attributes JSONB NOT NULL DEFAULT '{}'::jsonb,
+  pending_change JSONB,
+  version INTEGER NOT NULL DEFAULT 1,
+  normalized_name TEXT NOT NULL DEFAULT '',
+  normalized_spec TEXT NOT NULL DEFAULT '',
+  idempotency_key TEXT UNIQUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deleted_at TIMESTAMPTZ,
+  created_by UUID
+);
+CREATE INDEX IF NOT EXISTS idx_materials_status ON materials (status, purchase_category);
+CREATE INDEX IF NOT EXISTS idx_materials_dup ON materials (normalized_name, normalized_spec, manufacturer_id);
+CREATE INDEX IF NOT EXISTS idx_materials_group ON materials (material_group_id);
+
+ALTER TABLE purchase_requisition_items ADD COLUMN IF NOT EXISTS material_id UUID REFERENCES materials(id);
+ALTER TABLE purchase_requisition_items ADD COLUMN IF NOT EXISTS material_code TEXT;
+ALTER TABLE purchase_order_items ADD COLUMN IF NOT EXISTS material_id UUID REFERENCES materials(id);
+ALTER TABLE purchase_order_items ADD COLUMN IF NOT EXISTS material_code TEXT;
+CREATE INDEX IF NOT EXISTS idx_pr_items_material ON purchase_requisition_items (material_id);
+CREATE INDEX IF NOT EXISTS idx_po_items_material ON purchase_order_items (material_id);
+`,
+  },
 ];

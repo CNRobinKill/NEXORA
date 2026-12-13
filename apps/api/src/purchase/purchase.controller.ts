@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Headers,
   Param,
@@ -12,6 +13,7 @@ import {
 } from '@nestjs/common';
 import {
   PERMISSIONS,
+  type ApproveMaterialRequest,
   type ApprovePurchaseRequisitionRequest,
   type AvailablePrLine,
   type ActivateEnterpriseEntityRequest,
@@ -23,6 +25,8 @@ import {
   type CreateDictionaryOptionResult,
   type CreateEnterpriseEntityRequest,
   type CreateManufacturerRequest,
+  type CreateMaterialGroupRequest,
+  type CreateMaterialRequest,
   type CreatePurchaseOrderRequest,
   type CreatePurchaseRequisitionRequest,
   type CreateSupplierRequest,
@@ -31,19 +35,26 @@ import {
   type DictionaryOptionCheckResult,
   type EnterpriseEntity,
   type Manufacturer,
+  type Material,
+  type MaterialDuplicateCheckResult,
+  type MaterialGroup,
   type OptionType,
   type Paginated,
   type PaginationQuery,
+  type PurchaseCategoryProfile,
   type PurchaseOrder,
   type PurchaseOrderListItem,
   type PurchaseRequisition,
   type PurchaseRequisitionListItem,
   type Supplier,
   type UpdateBillingProfileRequest,
+  type UpdateCategoryProfileRequest,
   type UpdateDeliveryWarehouseRequest,
   type UpdateDictionaryOptionRequest,
   type UpdateEnterpriseEntityRequest,
   type UpdateManufacturerRequest,
+  type UpdateMaterialGroupRequest,
+  type UpdateMaterialRequest,
   type UpdateOptionTypeRequest,
   type UpdateSupplierRequest,
 } from '@nexora/shared';
@@ -52,6 +63,7 @@ import { DocumentPdfService } from './document-pdf.service';
 import { PurchaseMasterDataService } from './purchase-master-data.service';
 import { PurchaseRequisitionsService } from './purchase-requisitions.service';
 import { DictionariesService } from './dictionaries.service';
+import { MaterialsService } from './materials.service';
 import { RequirePermissions } from '../auth/decorators';
 import type { AuthenticatedRequest } from '../auth/auth.types';
 
@@ -357,6 +369,138 @@ export class BillingProfilesController {
     @Body() body: UpdateBillingProfileRequest,
   ): Promise<BillingProfile> {
     return this.masterDataService.updateBillingProfile(id, body, req.user.id);
+  }
+}
+
+/**
+ * Material master data (design 2026-12-14): profiles and groups are the
+ * category scaffolding; materials themselves run the draft → pending →
+ * active approval lifecycle plus the pending-change approval for major
+ * edits. One permission code per action, approve separate from create.
+ */
+@Controller('materials')
+export class MaterialsController {
+  constructor(private readonly materialsService: MaterialsService) {}
+
+  @Get('profiles')
+  @RequirePermissions(PERMISSIONS.MATERIAL_VIEW)
+  async profiles(): Promise<PurchaseCategoryProfile[]> {
+    return this.materialsService.listProfiles();
+  }
+
+  @Patch('profiles/:category')
+  @RequirePermissions(PERMISSIONS.DICTIONARY_UPDATE)
+  async updateProfile(
+    @Req() req: AuthenticatedRequest,
+    @Param('category') category: string,
+    @Body() body: UpdateCategoryProfileRequest,
+  ): Promise<PurchaseCategoryProfile> {
+    return this.materialsService.updateProfile(category, body, req.user.id);
+  }
+
+  @Get('groups')
+  @RequirePermissions(PERMISSIONS.MATERIAL_VIEW)
+  async groups(@Query('category') category?: string): Promise<MaterialGroup[]> {
+    return this.materialsService.listGroups(category);
+  }
+
+  @Post('groups')
+  @RequirePermissions(PERMISSIONS.MATERIAL_EDIT)
+  async createGroup(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: CreateMaterialGroupRequest,
+  ): Promise<MaterialGroup> {
+    return this.materialsService.createGroup(body, req.user.id);
+  }
+
+  @Patch('groups/:id')
+  @RequirePermissions(PERMISSIONS.MATERIAL_EDIT)
+  async updateGroup(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: UpdateMaterialGroupRequest,
+  ): Promise<MaterialGroup> {
+    return this.materialsService.updateGroup(id, body, req.user.id);
+  }
+
+  /** Selector source for PR/PO line editors: active materials only. */
+  @Get('active')
+  @RequirePermissions(PERMISSIONS.MATERIAL_VIEW)
+  async active(): Promise<Material[]> {
+    return this.materialsService.listActive();
+  }
+
+  @Get('check-duplicate')
+  @RequirePermissions(PERMISSIONS.MATERIAL_VIEW)
+  async checkDuplicate(
+    @Query('name') name: string,
+    @Query('specModel') specModel?: string,
+    @Query('manufacturerId') manufacturerId?: string,
+    @Query('excludeId') excludeId?: string,
+  ): Promise<MaterialDuplicateCheckResult> {
+    return this.materialsService.checkDuplicate(name ?? '', specModel, manufacturerId, excludeId);
+  }
+
+  @Get()
+  @RequirePermissions(PERMISSIONS.MATERIAL_VIEW)
+  async list(
+    @Query() query: PaginationQuery & { category?: string },
+  ): Promise<Paginated<Material>> {
+    return this.materialsService.list(query);
+  }
+
+  @Get(':id')
+  @RequirePermissions(PERMISSIONS.MATERIAL_VIEW)
+  async getById(@Param('id') id: string): Promise<Material> {
+    return this.materialsService.getById(id);
+  }
+
+  @Post()
+  @RequirePermissions(PERMISSIONS.MATERIAL_CREATE)
+  async create(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: CreateMaterialRequest,
+    @Headers('idempotency-key') idempotencyKey?: string,
+  ): Promise<Material> {
+    return this.materialsService.create(body, req.user.id, idempotencyKey);
+  }
+
+  @Patch(':id')
+  @RequirePermissions(PERMISSIONS.MATERIAL_EDIT)
+  async update(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: UpdateMaterialRequest,
+  ): Promise<Material> {
+    return this.materialsService.update(id, body, req.user.id);
+  }
+
+  @Post(':id/submit')
+  @RequirePermissions(PERMISSIONS.MATERIAL_SUBMIT)
+  async submit(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+  ): Promise<Material> {
+    return this.materialsService.submit(id, req.user.id);
+  }
+
+  @Post(':id/approve')
+  @RequirePermissions(PERMISSIONS.MATERIAL_APPROVE)
+  async approve(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: ApproveMaterialRequest,
+  ): Promise<Material> {
+    return this.materialsService.approve(id, body, req.user.id);
+  }
+
+  @Delete(':id')
+  @RequirePermissions(PERMISSIONS.MATERIAL_EDIT)
+  async remove(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+  ): Promise<{ id: string; deleted: boolean }> {
+    return this.materialsService.remove(id, req.user.id);
   }
 }
 

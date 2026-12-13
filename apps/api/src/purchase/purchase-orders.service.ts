@@ -21,6 +21,7 @@ import {
 } from '@nexora/shared';
 import { DatabaseService } from '../db/database.service';
 import { AuditService } from '../audit/audit.service';
+import { MaterialsService } from './materials.service';
 
 interface PurchaseOrderRow {
   id: string;
@@ -76,6 +77,9 @@ interface PurchaseOrderItemRow {
   source_pr_id: string | null;
   source_pr_item_id: string | null;
   source_pr_no: string | null;
+  material_id: string | null;
+  material_code: string | null;
+  material_status?: string | null;
   [key: string]: unknown;
 }
 
@@ -132,7 +136,7 @@ const ITEM_COLUMNS = `id, line_no, product_id, product_name, spec_grade, cas_no,
   quantity::text AS quantity, unit, unit_price_tax_included::text AS unit_price_tax_included,
   amount_tax_included::text AS amount_tax_included,
   line_delivery_date::text AS line_delivery_date,
-  source_pr_id, source_pr_item_id, source_pr_no`;
+  source_pr_id, source_pr_item_id, source_pr_no, material_id, material_code`;
 
 function toOrder(row: PurchaseOrderRow, items: PurchaseOrderItem[]): PurchaseOrder {
   return {
@@ -192,6 +196,9 @@ function toItem(row: PurchaseOrderItemRow): PurchaseOrderItem {
     sourcePrId: row.source_pr_id,
     sourcePrItemId: row.source_pr_item_id,
     sourcePrNo: row.source_pr_no,
+    materialId: row.material_id,
+    materialCode: row.material_code,
+    materialStatus: row.material_status ?? null,
   };
 }
 
@@ -211,6 +218,7 @@ export class PurchaseOrdersService {
   constructor(
     private readonly db: DatabaseService,
     private readonly audit: AuditService,
+    private readonly materials: MaterialsService,
   ) {}
 
   async list(query: PaginationQuery): Promise<Paginated<PurchaseOrderListItem>> {
@@ -255,6 +263,20 @@ export class PurchaseOrdersService {
        WHERE purchase_order_id = $1 AND deleted_at IS NULL ORDER BY line_no`,
       [id],
     );
+    // Live material status (design 2026-12-14): the code is a snapshot on
+    // the line; the status is read from the material record so a draft
+    // material line stays visibly flagged 未启用 until it is approved.
+    const materialIds = [...new Set(itemRows.map((r) => r.material_id).filter(Boolean))];
+    if (materialIds.length > 0) {
+      const statuses = await this.db.query<{ id: string; status: string }>(
+        `SELECT id, status FROM materials WHERE id = ANY($1::uuid[])`,
+        [materialIds],
+      );
+      const byId = new Map(statuses.map((s) => [s.id, s.status]));
+      for (const itemRow of itemRows) {
+        itemRow.material_status = itemRow.material_id ? (byId.get(itemRow.material_id) ?? null) : null;
+      }
+    }
     return toOrder(row, itemRows.map(toItem));
   }
 
@@ -330,6 +352,18 @@ export class PurchaseOrdersService {
       ...item,
       amountTaxIncluded: multiplyQuantityPrice(item.quantity, item.unitPriceTaxIncluded),
     }));
+
+    // Material links (design 2026-12-14): each referenced material must be
+    // active (or a draft from quick-create); the code is snapshotted here.
+    const materialCodes: (string | null)[] = [];
+    for (const item of parsed.items) {
+      if (item.materialId) {
+        const usable = await this.materials.assertUsableForDocument(item.materialId);
+        materialCodes.push(usable.code);
+      } else {
+        materialCodes.push(null);
+      }
+    }
 
     const hasPrSource = parsed.items.some((item) => item.sourcePrItemId);
     const sourceType: 'pr' | 'none' = hasPrSource ? 'pr' : 'none';
@@ -479,8 +513,9 @@ export class PurchaseOrdersService {
           `INSERT INTO purchase_order_items (
              purchase_order_id, line_no, product_id, product_name, spec_grade, cas_no,
              packaging, quantity, unit, unit_price_tax_included, amount_tax_included,
-             line_delivery_date, source_pr_id, source_pr_item_id, source_pr_no, created_by)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+             line_delivery_date, source_pr_id, source_pr_item_id, source_pr_no,
+             material_id, material_code, created_by)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
            RETURNING ${ITEM_COLUMNS}`,
           [
             headerRow.id,
@@ -498,6 +533,8 @@ export class PurchaseOrdersService {
             prLine?.pr_id ?? null,
             item.sourcePrItemId ?? null,
             prLine?.pr_no ?? null,
+            item.materialId ?? null,
+            materialCodes[index] ?? null,
             actorId,
           ],
         );
