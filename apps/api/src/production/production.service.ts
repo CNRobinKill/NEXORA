@@ -666,7 +666,12 @@ export class ProductionService {
       `SELECT id FROM work_orders WHERE deleted_at IS NULL ORDER BY created_at DESC`,
     );
     const out: WorkOrder[] = [];
-    for (const r of rows) out.push(await this.getWorkOrder(r.id, false));
+    // The web work-order page renders picking sheets (expanded rows, the
+    // picking column and every picking action) from this list alone, so the
+    // list must carry picking data — withPicking=false left every expanded
+    // row showing "not generated yet" even for orders with a picking sheet
+    // (defect found 2026-12-15, Robin walkthrough).
+    for (const r of rows) out.push(await this.getWorkOrder(r.id, true));
     return out;
   }
 
