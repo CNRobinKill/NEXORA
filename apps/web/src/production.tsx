@@ -41,6 +41,7 @@ import {
   fetchWorkCenters,
   fetchWorkOrders,
   generatePlanSheet,
+  modifyPicking,
   publishBom,
   publishRecipe,
   releaseWorkOrder,
@@ -83,6 +84,8 @@ export function ProductionPage() {
   const [trialOpen, setTrialOpen] = useState(false);
   const [trialForm] = Form.useForm();
   const [designateMap, setDesignateMap] = useState<Record<string, string>>({});
+  // Picking qty adjustment (2026-12-15): edited qtyRequested per picking item id.
+  const [qtyMap, setQtyMap] = useState<Record<string, string>>({});
 
   const [bomOpen, setBomOpen] = useState(false);
   const [recipeOpen, setRecipeOpen] = useState(false);
@@ -203,17 +206,101 @@ export function ProductionPage() {
                   dataSource={orders}
                   scroll={{ x: 1100 }}
                   expandable={{
-                    expandedRowRender: (order) =>
-                      order.picking ? (
-                        <Table
+                    expandedRowRender: (order) => {
+                      const picking = order.picking;
+                      const changedItems = (picking?.items ?? []).filter(
+                        (i) =>
+                          qtyMap[i.id] !== undefined &&
+                          qtyMap[i.id] !== '' &&
+                          Number(qtyMap[i.id]) !== Number(i.qtyRequested),
+                      );
+                      const saveQtyAdjust = async () => {
+                        if (!picking || changedItems.length === 0) return;
+                        try {
+                          await modifyPicking(picking.id, {
+                            items: changedItems.map((i) => ({
+                              itemId: i.id,
+                              qtyRequested: qtyMap[i.id],
+                            })),
+                          });
+                          message.success(
+                            `已保存 ${changedItems.length} 行领料量调整`,
+                          );
+                          setQtyMap((prev) => {
+                            const next = { ...prev };
+                            for (const i of changedItems) delete next[i.id];
+                            return next;
+                          });
+                          await reload();
+                        } catch (err) {
+                          message.error(
+                            err instanceof Error ? err.message : '保存调整失败',
+                          );
+                        }
+                      };
+                      return picking ? (
+                        <>
+                          <Space wrap style={{ marginBottom: 8 }}>
+                            <span>
+                              领料表 <b>{picking.pickingNo}</b>
+                            </span>
+                            <Tag color={STATUS_COLORS[picking.status]}>
+                              {picking.status}
+                            </Tag>
+                            <Button
+                              size="small"
+                              onClick={() =>
+                                void downloadPickingPdf(picking.id, picking.pickingNo)
+                              }
+                            >
+                              领料表 PDF 下载
+                            </Button>
+                            <Button
+                              size="small"
+                              type="primary"
+                              disabled={
+                                picking.status === 'confirmed' ||
+                                changedItems.length === 0
+                              }
+                              onClick={() => void saveQtyAdjust()}
+                            >
+                              保存调整（领料量）
+                            </Button>
+                            <span style={{ color: '#888' }}>
+                              在下方表格改「领料量」后点保存调整；审核扣账按调整后的领料量计算（胶水/溶剂按最小包装取整）
+                            </span>
+                          </Space>
+                          <Table
                           rowKey="id"
                           size="small"
                           pagination={false}
-                          dataSource={order.picking.items}
+                          dataSource={picking.items}
                           columns={[
                             { title: '物料', dataIndex: 'materialCode' },
                             { title: '预估量', dataIndex: 'qtyEstimated' },
-                            { title: '领料量', dataIndex: 'qtyRequested' },
+                            {
+                              title: '领料量（可调整）',
+                              dataIndex: 'qtyRequested',
+                              width: 130,
+                              render: (v: string, item) =>
+                                picking.status === 'confirmed' ? (
+                                  v
+                                ) : (
+                                  <InputNumber
+                                    size="small"
+                                    min={0}
+                                    step={0.0001}
+                                    style={{ width: 110 }}
+                                    value={Number(qtyMap[item.id] ?? v)}
+                                    onChange={(val) =>
+                                      setQtyMap((prev) => ({
+                                        ...prev,
+                                        [item.id]: val === null ? '' : String(val),
+                                      }))
+                                    }
+                                  />
+                                ),
+                            },
                             { title: '损耗系数', dataIndex: 'lossFactor' },
                             { title: '推荐批次', dataIndex: 'lotRecommendedNo' },
                             {
@@ -245,10 +332,12 @@ export function ProductionPage() {
                             { title: '退料', dataIndex: 'returnQty' },
                             { title: '单位', dataIndex: 'uom' },
                           ]}
-                        />
+                          />
+                        </>
                       ) : (
                         <span>尚未生成领料表（先下达工单）</span>
-                      ),
+                      );
+                    },
                   }}
                   columns={[
                     { title: '工单号', dataIndex: 'moNo', width: 170 },
