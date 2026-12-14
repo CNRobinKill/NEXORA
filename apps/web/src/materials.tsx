@@ -25,6 +25,7 @@ import {
   VALUATION_METHOD_LABELS,
   type CreateMaterialRequest,
   type Material,
+  type MaterialAttributeField,
   type MaterialGroup,
   type PurchaseCategory,
   type PurchaseCategoryProfile,
@@ -36,6 +37,7 @@ import {
   createMaterial,
   createMaterialGroup,
   deleteMaterial,
+  fetchMaterialAttributeFields,
   fetchMaterialGroups,
   fetchMaterialProfiles,
   fetchMaterials,
@@ -97,6 +99,9 @@ interface MaterialFormValues {
   procurementConversionFactor?: string;
   productionConversionFactor?: string;
   packageSpec?: string;
+  minPackageQty?: string;
+  originalFactoryNo?: string;
+  dynAttrs?: Record<string, string>;
   isStockManaged: boolean;
   isMrp: boolean;
   isBomAllowed: boolean;
@@ -179,6 +184,10 @@ function toValues(m: Material): MaterialFormValues {
     procurementConversionFactor: m.procurementConversionFactor ?? undefined,
     productionConversionFactor: m.productionConversionFactor ?? undefined,
     packageSpec: m.packageSpec ?? undefined,
+    minPackageQty: m.minPackageQty ?? undefined,
+    dynAttrs: Object.fromEntries(
+      Object.entries(m.attributes ?? {}).map(([k, v]) => [k, String(v ?? '')]),
+    ),
     isStockManaged: m.isStockManaged,
     isMrp: m.isMrp,
     isBomAllowed: m.isBomAllowed,
@@ -250,6 +259,28 @@ export function MaterialsPage({ user }: { user: SessionUser }) {
   const canEdit = hasPerm(user, 'material:edit');
   const canSubmit = hasPerm(user, 'material:submit');
   const canApprove = hasPerm(user, 'material:approve');
+
+  // Trial version: the attribute fields shown for a material come from the
+  // selected group's field set (e.g. glass cloth shows 等级, glue does not).
+  const groupIdWatch = Form.useWatch('materialGroupId', form) as string | undefined;
+  const [attrFields, setAttrFields] = useState<MaterialAttributeField[]>([]);
+  useEffect(() => {
+    if (!groupIdWatch) {
+      setAttrFields([]);
+      return;
+    }
+    let cancelled = false;
+    fetchMaterialAttributeFields(groupIdWatch)
+      .then((fields) => {
+        if (!cancelled) setAttrFields(fields);
+      })
+      .catch(() => {
+        if (!cancelled) setAttrFields([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [groupIdWatch]);
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -342,7 +373,11 @@ export function MaterialsPage({ user }: { user: SessionUser }) {
         throw new Error('类别专属属性必须是合法的 JSON');
       }
     }
-    const { attributesText: _ignored, ...rest } = values;
+    // Category-defined fields (rendered dynamically) merge over the JSON.
+    for (const [k, v] of Object.entries(values.dynAttrs ?? {})) {
+      if (v !== undefined && v !== '') attributes[k] = v;
+    }
+    const { attributesText: _ignored, dynAttrs: _dyn, ...rest } = values;
     // The tax-rate dictionary stores labels like "13%"; the material field
     // itself is the bare percent number.
     const taxRate = String(values.taxRate ?? '').replace('%', '');
@@ -589,6 +624,27 @@ export function MaterialsPage({ user }: { user: SessionUser }) {
                     <Input placeholder="如 220kg/桶" />
                   </Form.Item>
                 </Col>
+                <Col xs={24} sm={8} lg={4}>
+                  <Form.Item label="最小包装单位（kg）" name="minPackageQty">
+                    <Input placeholder="胶水/溶剂类填，如 25" />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} sm={8} lg={4}>
+                  <Form.Item label="原厂物料编号（保密）" name="originalFactoryNo">
+                    <Input placeholder="仅有权限者可查看，不上对外单据" />
+                  </Form.Item>
+                </Col>
+                {attrFields.map((f) => (
+                  <Col key={f.fieldKey} xs={24} sm={8} lg={4}>
+                    <Form.Item
+                      label={f.label}
+                      name={['dynAttrs', f.fieldKey]}
+                      rules={f.required ? [{ required: true, message: `${f.label}必填` }] : undefined}
+                    >
+                      <Input placeholder={f.required ? '必填' : '可空'} />
+                    </Form.Item>
+                  </Col>
+                ))}
                 <Col xs={24}>
                   <Form.Item label="控制参数（按类别自动带出，可改；启用后改动走审批）">
                     <Space wrap>

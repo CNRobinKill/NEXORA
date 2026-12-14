@@ -1600,4 +1600,127 @@ INSERT INTO numbering_rules (doc_type, prefix, description) VALUES
 ON CONFLICT (doc_type) DO NOTHING;
 `,
   },
+  {
+    // Trial version (Robin 2026-12-15, 8-point ruling): roll-PP glue
+    // calculation rules as data, minimum-package deduction, restricted
+    // original-factory numbers, category-driven material attribute fields,
+    // PMC lot designation on picking lines. Standard-version tables and
+    // flows are NOT removed — the trial flow simply does not walk them.
+    id: '0013_trial_version',
+    sql: /* sql */ `
+ALTER TABLE materials ADD COLUMN IF NOT EXISTS min_package_qty NUMERIC(18,4);
+ALTER TABLE materials ADD COLUMN IF NOT EXISTS original_factory_no TEXT;
+
+CREATE TABLE IF NOT EXISTS material_attribute_fields (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  material_group_id UUID REFERENCES material_groups(id),
+  category TEXT NOT NULL,
+  field_key TEXT NOT NULL,
+  label TEXT NOT NULL,
+  field_type TEXT NOT NULL DEFAULT 'text',
+  required BOOLEAN NOT NULL DEFAULT false,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (material_group_id, field_key)
+);
+CREATE INDEX IF NOT EXISTS idx_attr_fields_group ON material_attribute_fields (material_group_id);
+
+CREATE TABLE IF NOT EXISTS glue_products (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  code TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  glue_system_name TEXT NOT NULL,
+  solid_content NUMERIC(8,4) NOT NULL,
+  width_m NUMERIC(8,4) NOT NULL DEFAULT 1.28,
+  version INTEGER NOT NULL DEFAULT 1,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS glue_variants (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  product_id UUID NOT NULL REFERENCES glue_products(id) ON DELETE CASCADE,
+  cloth_type TEXT NOT NULL,
+  basis_weight_g NUMERIC(10,2) NOT NULL,
+  rc_percent NUMERIC(6,2) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (product_id, cloth_type, rc_percent)
+);
+CREATE INDEX IF NOT EXISTS idx_glue_variants_product ON glue_variants (product_id);
+
+CREATE TABLE IF NOT EXISTS glue_recipe_items (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  product_id UUID NOT NULL REFERENCES glue_products(id) ON DELETE CASCADE,
+  seq INTEGER NOT NULL,
+  material_name TEXT NOT NULL,
+  batch_qty NUMERIC(18,6) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (product_id, seq)
+);
+CREATE INDEX IF NOT EXISTS idx_glue_recipe_product ON glue_recipe_items (product_id);
+
+INSERT INTO glue_products (code, name, glue_system_name, solid_content, width_m, version) VALUES
+  ('FG170PP', 'FG170PP 卷装PP', 'FG170PP', 0.685, 1.28, 1),
+  ('FG150PP', 'FG150PP 卷装PP', 'H-150PP', 0.686, 1.28, 1)
+ON CONFLICT (code) DO NOTHING;
+
+INSERT INTO glue_variants (product_id, cloth_type, basis_weight_g, rc_percent)
+SELECT p.id, v.cloth, v.bw, v.rc FROM glue_products p
+JOIN (VALUES
+  ('FG170PP','7628',210,43),('FG170PP','7628',210,45),('FG170PP','7628',210,48),('FG170PP','7628',210,50),
+  ('FG170PP','2116',105,53),('FG170PP','2116',105,56),('FG170PP','2116',105,58),('FG170PP','2116',105,60),
+  ('FG170PP','1080',48,65),('FG170PP','1080',48,68),('FG170PP','1080',48,70),
+  ('FG150PP','7628',210,45),('FG150PP','7628',210,48),('FG150PP','7628',210,50),
+  ('FG150PP','2116',105,53),('FG150PP','2116',105,55),('FG150PP','2116',105,56),('FG150PP','2116',105,58),('FG150PP','2116',105,60),
+  ('FG150PP','1080',48,65),('FG150PP','1080',48,68),('FG150PP','1080',48,70)
+) AS v(code, cloth, bw, rc) ON v.code = p.code
+ON CONFLICT (product_id, cloth_type, rc_percent) DO NOTHING;
+
+INSERT INTO glue_recipe_items (product_id, seq, material_name, batch_qty)
+SELECT p.id, r.seq, r.mname, r.qty FROM glue_products p
+JOIN (VALUES
+  ('FG170PP',1,'PM/MCS',590.756273124685),
+  ('FG170PP',2,'稀释剂',204.492556081622),
+  ('FG170PP',3,'固体Z-58',72.7084643845766),
+  ('FG170PP',4,'液体YT-300',908.8558048072073),
+  ('FG170PP',5,'P溶液',58.807514850050346),
+  ('FG170PP',6,'Z溶液',16.40484727677009),
+  ('FG170PP',7,'Y溶液',29.278789751864185),
+  ('FG170PP',8,'固体YT-04',547.585622396343),
+  ('FG170PP',9,'固体RA-6108',511.231390204054),
+  ('FG170PP',10,'液体HJ-09',112.63320152432176),
+  ('FG170PP',11,'液体128K90',175.40917032779103),
+  ('FG170PP',12,'液体8211',10.635546651999235),
+  ('FG170PP',13,'G-301',10.792662682085586),
+  ('FG170PP',14,'氢氧化铝',295.3781365623424),
+  ('FG170PP',15,'二氧化硅M15',454.42790240360364),
+  ('FG170PP',16,'ZE4MZ',0.5908),
+  ('FG150PP',1,'PM/MCS',430),
+  ('FG150PP',2,'稀释剂',650),
+  ('FG150PP',3,'固体Z-58',556),
+  ('FG150PP',4,'固体RA-6108',357.8),
+  ('FG150PP',5,'环氧树脂YT-200',621),
+  ('FG150PP',6,'环氧树脂200A90',574),
+  ('FG150PP',7,'环氧树脂HJ-09',85.5),
+  ('FG150PP',8,'二氧化硅M15',715),
+  ('FG150PP',9,'ZE4MZ',0.9)
+) AS r(code, seq, mname, qty) ON r.code = p.code
+ON CONFLICT (product_id, seq) DO NOTHING;
+
+ALTER TABLE work_orders ADD COLUMN IF NOT EXISTS trial_product_code TEXT;
+ALTER TABLE work_orders ADD COLUMN IF NOT EXISTS trial_cloth_type TEXT;
+ALTER TABLE work_orders ADD COLUMN IF NOT EXISTS trial_rc NUMERIC(6,2);
+ALTER TABLE work_orders ADD COLUMN IF NOT EXISTS trial_meters NUMERIC(18,4);
+ALTER TABLE work_orders ADD COLUMN IF NOT EXISTS glue_total_kg NUMERIC(18,6);
+
+ALTER TABLE purchase_order_items ADD COLUMN IF NOT EXISTS manufacturer_name TEXT;
+
+ALTER TABLE work_order_picking_items ADD COLUMN IF NOT EXISTS designated_lot_id UUID REFERENCES lots(id);
+ALTER TABLE work_order_picking_items ADD COLUMN IF NOT EXISTS qty_theoretical NUMERIC(18,4);
+ALTER TABLE work_order_picking_items ADD COLUMN IF NOT EXISTS qty_deducted NUMERIC(18,4);
+ALTER TABLE work_order_picking_items ADD COLUMN IF NOT EXISTS package_qty NUMERIC(18,4);
+CREATE INDEX IF NOT EXISTS idx_picking_items_designated ON work_order_picking_items (designated_lot_id);
+`,
+  },
 ];

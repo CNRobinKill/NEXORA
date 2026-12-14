@@ -128,6 +128,13 @@ export const PERMISSIONS = {
   DELIVERY_CREATE: 'delivery:create',
   SALES_RETURN: 'sales:return',
   COST_VIEW: 'cost:view',
+  // Trial version (2026-12-15): the original factory material number is a
+  // secret — viewing the internal mapping is its own code, and picking
+  // approval (which deducts stock directly in the trial flow) is separate
+  // from the standard flow's picking confirm.
+  MATERIAL_VIEW_ORIGINAL_NO: 'material:view-original-no',
+  PICKING_APPROVE: 'picking:approve',
+  PICKING_DESIGNATE: 'picking:designate',
 } as const;
 
 /** Every seeded permission code, in declaration order. */

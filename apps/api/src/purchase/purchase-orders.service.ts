@@ -17,6 +17,7 @@ import {
   type PaginationQuery,
   type PurchaseOrder,
   type PurchaseOrderItem,
+  type PurchaseHistoryCombo,
   type PurchaseOrderListItem,
 } from '@nexora/shared';
 import { DatabaseService } from '../db/database.service';
@@ -80,6 +81,8 @@ interface PurchaseOrderItemRow {
   material_id: string | null;
   material_code: string | null;
   material_status?: string | null;
+  manufacturer_id: string | null;
+  manufacturer_name: string | null;
   [key: string]: unknown;
 }
 
@@ -137,6 +140,7 @@ const ITEM_COLUMNS = `id, line_no, product_id, product_name, spec_grade, cas_no,
   amount_tax_included::text AS amount_tax_included,
   line_delivery_date::text AS line_delivery_date,
   source_pr_id, source_pr_item_id, source_pr_no, material_id, material_code,
+  manufacturer_id, manufacturer_name,
   received_qty::text AS received_qty, accepted_qty::text AS accepted_qty,
   stocked_qty::text AS stocked_qty`;
 
@@ -201,6 +205,8 @@ function toItem(row: PurchaseOrderItemRow): PurchaseOrderItem {
     materialId: row.material_id,
     materialCode: row.material_code,
     materialStatus: row.material_status ?? null,
+    manufacturerId: row.manufacturer_id ?? null,
+    manufacturerName: row.manufacturer_name ?? null,
     receivedQty: (row.received_qty as string) ?? '0.0000',
     acceptedQty: (row.accepted_qty as string) ?? '0.0000',
     stockedQty: (row.stocked_qty as string) ?? '0.0000',
@@ -225,6 +231,60 @@ export class PurchaseOrdersService {
     private readonly audit: AuditService,
     private readonly materials: MaterialsService,
   ) {}
+
+  /**
+   * Trial version (2026-12-15): distinct supplier × material × manufacturer
+   * combinations from purchase-order history. Filter by any one dimension;
+   * the form uses the result to offer the other two from real history.
+   * Cancelled orders are excluded.
+   */
+  async historyCombos(filter: {
+    supplierId?: string;
+    materialId?: string;
+    manufacturerId?: string;
+  }): Promise<PurchaseHistoryCombo[]> {
+    const where: string[] = [`po.deleted_at IS NULL`, `po.status <> 'cancelled'`];
+    const params: unknown[] = [];
+    if (filter.supplierId) {
+      params.push(filter.supplierId);
+      where.push(`po.supplier_id = $${params.length}`);
+    }
+    if (filter.materialId) {
+      params.push(filter.materialId);
+      where.push(`i.material_id = $${params.length}`);
+    }
+    if (filter.manufacturerId) {
+      params.push(filter.manufacturerId);
+      where.push(`i.manufacturer_id = $${params.length}`);
+    }
+    const rows = await this.db.query<Record<string, unknown>>(
+      `SELECT po.supplier_id, s.name AS supplier_name,
+              i.material_id, i.material_code, i.product_name AS material_name,
+              i.manufacturer_id, i.manufacturer_name,
+              MAX(po.order_date)::text AS last_order_date,
+              COUNT(*)::int AS order_count
+       FROM purchase_order_items i
+       JOIN purchase_orders po ON po.id = i.purchase_order_id
+       LEFT JOIN suppliers s ON s.id = po.supplier_id
+       WHERE ${where.join(' AND ')} AND i.deleted_at IS NULL
+       GROUP BY po.supplier_id, s.name, i.material_id, i.material_code,
+                i.product_name, i.manufacturer_id, i.manufacturer_name
+       ORDER BY MAX(po.order_date) DESC, i.product_name
+       LIMIT 200`,
+      params,
+    );
+    return rows.map((r) => ({
+      supplierId: (r.supplier_id as string) ?? null,
+      supplierName: (r.supplier_name as string) ?? null,
+      materialId: (r.material_id as string) ?? null,
+      materialCode: (r.material_code as string) ?? null,
+      materialName: String(r.material_name),
+      manufacturerId: (r.manufacturer_id as string) ?? null,
+      manufacturerName: (r.manufacturer_name as string) ?? null,
+      lastOrderDate: (r.last_order_date as string) ?? null,
+      orderCount: Number(r.order_count ?? 0),
+    }));
+  }
 
   async list(query: PaginationQuery): Promise<Paginated<PurchaseOrderListItem>> {
     const parsed = paginationQuerySchema.parse(query);
@@ -514,13 +574,21 @@ export class PurchaseOrdersService {
       const itemRows: PurchaseOrderItemRow[] = [];
       for (const [index, item] of items.entries()) {
         const prLine = item.sourcePrItemId ? prLines.get(item.sourcePrItemId) : undefined;
+        let manufacturerName: string | null = item.manufacturerName ?? null;
+        if (item.manufacturerId) {
+          const mfr = await client.query<{ name: string }>(
+            `SELECT name FROM manufacturers WHERE id = $1 AND deleted_at IS NULL`,
+            [item.manufacturerId],
+          );
+          manufacturerName = mfr.rows[0]?.name ?? manufacturerName;
+        }
         const inserted = await client.query<PurchaseOrderItemRow>(
           `INSERT INTO purchase_order_items (
              purchase_order_id, line_no, product_id, product_name, spec_grade, cas_no,
              packaging, quantity, unit, unit_price_tax_included, amount_tax_included,
              line_delivery_date, source_pr_id, source_pr_item_id, source_pr_no,
-             material_id, material_code, created_by)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+             material_id, material_code, manufacturer_id, manufacturer_name, created_by)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
            RETURNING ${ITEM_COLUMNS}`,
           [
             headerRow.id,
@@ -540,6 +608,8 @@ export class PurchaseOrdersService {
             prLine?.pr_no ?? null,
             item.materialId ?? null,
             materialCodes[index] ?? null,
+            item.manufacturerId ?? null,
+            manufacturerName,
             actorId,
           ],
         );

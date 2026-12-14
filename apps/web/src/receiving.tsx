@@ -15,6 +15,7 @@ import type { ColumnsType } from 'antd/es/table';
 import { DataTable } from './table-editor';
 import {
   acceptGoodsReceipt,
+  directStockInReceipt,
   confirmPurchaseReturn,
   createGoodsReceipt,
   createPurchaseReturn,
@@ -93,19 +94,31 @@ function ReceiptsTab() {
     { title: '行数', width: 70, render: (_, r) => r.items.length },
     {
       title: '操作',
-      width: 110,
+      width: 210,
       render: (_, r) =>
         r.status === 'pending_inspection' || r.status === 'partially_accepted' ? (
-          <Button
-            size="small"
-            type="primary"
-            onClick={() => {
-              setAccepting(r);
-              setAcceptQtys({});
-            }}
-          >
-            验收
-          </Button>
+          <Space>
+            <Button
+              size="small"
+              type="primary"
+              onClick={async () => {
+                await directStockInReceipt(r.id);
+                message.success('已直接入库（试行流程，不走检验）');
+                await load();
+              }}
+            >
+              直接入库（试行）
+            </Button>
+            <Button
+              size="small"
+              onClick={() => {
+                setAccepting(r);
+                setAcceptQtys({});
+              }}
+            >
+              验收
+            </Button>
+          </Space>
         ) : null,
     },
   ];

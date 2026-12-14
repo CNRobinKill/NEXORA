@@ -294,17 +294,13 @@ export class PurchaseRequisitionsService {
           }
           suggestedSupplierName = supplier.name;
         }
-        let manufacturerName: string | null = item.manufacturerName ?? null;
-        if (item.manufacturerId) {
-          const manufacturer = await this.db.queryOne<{ name: string }>(
-            `SELECT name FROM manufacturers WHERE id = $1 AND deleted_at IS NULL`,
-            [item.manufacturerId],
-          );
-          if (!manufacturer) {
-            throw new BadRequestException(`manufacturer not found: ${item.manufacturerId}`);
-          }
-          manufacturerName = manufacturer.name;
-        }
+        // Trial version (Robin 2026-12-15): requisitions do NOT carry a
+        // manufacturer — it is a purchase-order-line attribute decided at
+        // ordering time from supplier × material history. Any manufacturer
+        // sent by an older client is dropped here; the DB columns stay for
+        // compatibility with pre-trial rows.
+        const manufacturerName: string | null = null;
+        const manufacturerId: string | null = null;
         // Material link (design 2026-12-14): active or draft materials
         // only; the material code is snapshotted onto the line.
         let materialCode: string | null = null;
@@ -312,7 +308,7 @@ export class PurchaseRequisitionsService {
           const usable = await this.materials.assertUsableForDocument(item.materialId);
           materialCode = usable.code;
         }
-        return { ...item, suggestedSupplierName, manufacturerName, materialCode };
+        return { ...item, suggestedSupplierName, manufacturerId, manufacturerName, materialCode };
       }),
     );
 

@@ -16,8 +16,11 @@ import type {
   CreateShiftReportRequest,
   CreateWorkCenterRequest,
   CreateWorkOrderRequest,
+  CreateTrialWorkOrderRequest,
+  DesignatePickingRequest,
   Equipment,
   GenealogyEntry,
+  GlueProduct,
   MixBatch,
   ModifyPickingRequest,
   PickingSheet,
@@ -25,6 +28,8 @@ import type {
   ProcessRecord,
   Recipe,
   Routing,
+  TrialWorkOrderLine,
+  TrialWorkOrderResult,
   WorkCenter,
   WorkOrder,
 } from '@nexora/shared';
@@ -720,9 +725,10 @@ export class ProductionService {
     if (!rows[0]) throw new NotFoundException('picking sheet not found');
     const p = rows[0];
     const items = await this.db.query<Record<string, unknown>>(
-      `SELECT i.*, lr.lot_no AS rec_no, m.material_name
+      `SELECT i.*, lr.lot_no AS rec_no, ld.lot_no AS des_no, m.material_name
        FROM work_order_picking_items i
        LEFT JOIN lots lr ON lr.id = i.lot_recommended_id
+       LEFT JOIN lots ld ON ld.id = i.designated_lot_id
        LEFT JOIN materials m ON m.id = i.material_id
        WHERE i.picking_id = $1 ORDER BY i.created_at`,
       [id],
@@ -750,6 +756,11 @@ export class ProductionService {
         qtyIssued: String(i.qty_issued),
         returnQty: String(i.return_qty),
         uom: i.uom as string,
+        designatedLotId: (i.designated_lot_id as string) ?? null,
+        designatedLotNo: (i.des_no as string) ?? null,
+        qtyTheoretical: i.qty_theoretical != null ? String(i.qty_theoretical) : null,
+        qtyDeducted: i.qty_deducted != null ? String(i.qty_deducted) : null,
+        packageQty: i.package_qty != null ? String(i.package_qty) : null,
       })),
     };
   }
@@ -958,6 +969,414 @@ export class ProductionService {
         [pickingId, userId],
       );
       await cq(client, 
+        `UPDATE work_orders SET status = 'in_production',
+           actual_start_date = COALESCE(actual_start_date, CURRENT_DATE),
+           updated_at = now() WHERE id = $1`,
+        [picking.workOrderId],
+      );
+    });
+    return this.getPicking(pickingId);
+  }
+
+  // ---------- Trial version (Robin 2026-12-15): glue-rule work orders,
+  // PMC lot designation, approval-deduction picking ----------
+
+  async listGlueProducts(): Promise<GlueProduct[]> {
+    const products = await this.db.query<Record<string, unknown>>(
+      `SELECT * FROM glue_products ORDER BY code`,
+    );
+    const out: GlueProduct[] = [];
+    for (const p of products) {
+      const variants = await this.db.query<Record<string, unknown>>(
+        `SELECT * FROM glue_variants WHERE product_id = $1 ORDER BY cloth_type, rc_percent`,
+        [p.id],
+      );
+      const recipe = await this.db.query<Record<string, unknown>>(
+        `SELECT * FROM glue_recipe_items WHERE product_id = $1 ORDER BY seq`,
+        [p.id],
+      );
+      const total = recipe.reduce((s, r) => s + num(r.batch_qty as string), 0);
+      out.push({
+        id: String(p.id),
+        code: String(p.code),
+        name: String(p.name),
+        glueSystemName: String(p.glue_system_name),
+        solidContent: String(p.solid_content),
+        widthM: String(p.width_m),
+        version: Number(p.version),
+        status: String(p.status),
+        variants: variants.map((v) => ({
+          id: String(v.id),
+          clothType: String(v.cloth_type),
+          basisWeightG: String(v.basis_weight_g),
+          rcPercent: String(v.rc_percent),
+        })),
+        recipeItems: recipe.map((r) => ({
+          seq: Number(r.seq),
+          materialName: String(r.material_name),
+          batchQty: String(r.batch_qty),
+        })),
+        recipeTotal: total.toFixed(4),
+      });
+    }
+    return out;
+  }
+
+  private async resolveTrialMaterial(
+    name: string,
+    clothType?: string,
+  ): Promise<MaterialRow> {
+    if (clothType) {
+      const byAttr = await this.db.query<MaterialRow>(
+        `SELECT id, material_code, material_name, attributes, base_unit
+         FROM materials WHERE deleted_at IS NULL
+           AND attributes->>'cloth_type' = $1
+         ORDER BY created_at LIMIT 1`,
+        [clothType],
+      );
+      if (byAttr[0]) return byAttr[0];
+    }
+    const rows = await this.db.query<MaterialRow>(
+      `SELECT id, material_code, material_name, attributes, base_unit
+       FROM materials WHERE deleted_at IS NULL AND material_name = $1
+       ORDER BY created_at LIMIT 1`,
+      [name],
+    );
+    if (!rows[0]) {
+      throw new BadRequestException(
+        `试行工单缺物料主数据：「${name}」尚未建档，请先在物料主数据中创建同名物料`,
+      );
+    }
+    return rows[0];
+  }
+
+  /**
+   * Trial work order: pick product + cloth + RC + input meters; the glue
+   * rule (migration 0013 seed, from Robin's calculation sheet) derives
+   * every raw-material quantity:
+   *   glue(kg) = basisWeight × width × RC/(100−RC) ÷ solidContent ÷ 1000 × meters
+   *   recipe line qty = glue × batchQty_i ÷ Σ batchQty
+   *   glass cloth = same meters; weight = basisWeight × width × meters ÷ 1000
+   * The computed lines are frozen into bom_snapshot (baseQty = meters) so
+   * the existing release flow expands them into a picking sheet unchanged.
+   */
+  async createTrialWorkOrder(
+    input: CreateTrialWorkOrderRequest,
+    userId: string | null,
+    idempotencyKey?: string,
+  ): Promise<TrialWorkOrderResult> {
+    const products = await this.db.query<Record<string, unknown>>(
+      `SELECT * FROM glue_products WHERE code = $1 AND status = 'active'`,
+      [input.productCode],
+    );
+    const product = products[0];
+    if (!product) throw new NotFoundException(`胶水计算产品不存在：${input.productCode}`);
+    const variants = await this.db.query<Record<string, unknown>>(
+      `SELECT * FROM glue_variants WHERE product_id = $1 AND cloth_type = $2 AND rc_percent = $3`,
+      [product.id, input.clothType, input.rcPercent],
+    );
+    const variant = variants[0];
+    if (!variant) {
+      throw new BadRequestException(
+        `产品 ${input.productCode} 没有布种 ${input.clothType} / RC ${input.rcPercent} 的变体`,
+      );
+    }
+    const meters = num(input.meters);
+    if (!(meters > 0)) throw new BadRequestException('生产米数必须大于 0');
+    const basisWeight = num(variant.basis_weight_g as string);
+    const width = num(product.width_m as string);
+    const rc = num(input.rcPercent);
+    const solid = num(product.solid_content as string);
+    const glueTotal =
+      (basisWeight * width * (rc / (100 - rc))) / solid / 1000 * meters;
+    const recipe = await this.db.query<Record<string, unknown>>(
+      `SELECT * FROM glue_recipe_items WHERE product_id = $1 ORDER BY seq`,
+      [product.id],
+    );
+    const recipeTotal = recipe.reduce((s, r) => s + num(r.batch_qty as string), 0);
+    if (!(recipeTotal > 0)) throw new BadRequestException('该产品配方为空');
+
+    const lines: TrialWorkOrderLine[] = [];
+    const cloth = await this.resolveTrialMaterial(`玻布${input.clothType}`, input.clothType);
+    const clothKg = (basisWeight * width * meters) / 1000;
+    lines.push({
+      materialId: cloth.id,
+      materialCode: cloth.material_code,
+      materialName: cloth.material_name,
+      kind: 'glass_cloth',
+      qty: round4(clothKg),
+      qtySecondary: round4(meters),
+      secondaryUom: 'm',
+      uom: cloth.base_unit ?? 'kg',
+    });
+    for (const r of recipe) {
+      const mat = await this.resolveTrialMaterial(String(r.material_name));
+      lines.push({
+        materialId: mat.id,
+        materialCode: mat.material_code,
+        materialName: mat.material_name,
+        kind: 'recipe',
+        qty: round4((glueTotal * num(r.batch_qty as string)) / recipeTotal),
+        qtySecondary: null,
+        secondaryUom: null,
+        uom: mat.base_unit ?? 'kg',
+      });
+    }
+
+    const productMaterial = await this.resolveTrialMaterial(input.productCode);
+    const snapshot = {
+      trialRule: {
+        productCode: input.productCode,
+        glueSystemName: String(product.glue_system_name),
+        version: Number(product.version),
+        solidContent: String(product.solid_content),
+        widthM: String(product.width_m),
+        clothType: input.clothType,
+        rcPercent: input.rcPercent,
+        meters: input.meters,
+        glueTotalKg: glueTotal.toFixed(4),
+      },
+      baseQty: '1',
+      items: lines.map((l) => ({
+        componentMaterialId: l.materialId,
+        qtyPerEffective: String(num(l.qty) / meters),
+        lossFactor: '1',
+        uom: l.uom,
+        kind: l.kind,
+      })),
+    };
+    const moNo = await this.numbering.next('work_order');
+    const id = randomUUID();
+    await this.db.query(
+      `INSERT INTO work_orders (id, mo_no, mo_type, material_id, plan_qty, uom,
+         bom_snapshot, warehouse_id, plan_start_date, plan_end_date,
+         sales_order_ref, trial_product_code, trial_cloth_type, trial_rc,
+         trial_meters, glue_total_kg, idempotency_key, created_by)
+       VALUES ($1,$2,'trial',$3,$4,'m',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+      [
+        id, moNo, productMaterial.id, String(meters),
+        JSON.stringify(snapshot), input.warehouseId,
+        input.planStartDate ?? null, input.planEndDate ?? null,
+        input.salesOrderRef ?? null, input.productCode, input.clothType,
+        input.rcPercent, String(meters), glueTotal.toFixed(4),
+        idempotencyKey ?? null, userId,
+      ],
+    );
+    const workOrder = await this.getWorkOrder(id, false);
+    return {
+      workOrder,
+      productCode: input.productCode,
+      clothType: input.clothType,
+      rcPercent: input.rcPercent,
+      meters: String(meters),
+      glueTotalKg: glueTotal.toFixed(4),
+      ruleVersion: Number(product.version),
+      lines,
+    };
+  }
+
+  /**
+   * Small PMC: designate a concrete lot (batch) or roll number for each
+   * picking line. Designation occupies the lot — the same lot cannot be
+   * designated by another unconfirmed picking sheet — and moves the
+   * release-time reservation onto the designated lot.
+   */
+  async designatePicking(
+    pickingId: string,
+    input: DesignatePickingRequest,
+    userId: string | null,
+  ): Promise<PickingSheet> {
+    const picking = await this.getPicking(pickingId);
+    if (picking.status === 'confirmed') {
+      throw new ConflictException('领料表已确认，不可再指定批次');
+    }
+    const wo = await this.getWorkOrder(picking.workOrderId, false);
+    if (!wo.warehouseId) throw new BadRequestException('工单未指定发料仓库');
+    await this.db.transaction(async (client) => {
+      for (const entry of input.items) {
+        const item = picking.items.find((i) => i.id === entry.itemId);
+        if (!item) throw new BadRequestException('领料行不存在');
+        const lots = await cq<{ id: string; material_id: string; lot_no: string }>(
+          client,
+          `SELECT id, material_id, lot_no FROM lots WHERE id = $1 AND deleted_at IS NULL`,
+          [entry.lotId],
+        );
+        if (!lots[0]) throw new NotFoundException('批次/卷号不存在');
+        if (lots[0].material_id !== item.materialId) {
+          throw new BadRequestException(
+            `批次 ${lots[0].lot_no} 与领料行物料不一致`,
+          );
+        }
+        const clash = await cq<{ id: string }>(client,
+          `SELECT i.id FROM work_order_picking_items i
+           JOIN work_order_picking p ON p.id = i.picking_id
+           WHERE i.designated_lot_id = $1 AND i.id <> $2 AND p.status <> 'confirmed'`,
+          [entry.lotId, entry.itemId],
+        );
+        if (clash.length > 0) {
+          throw new BadRequestException(
+            `批次/卷号 ${lots[0].lot_no} 已被其它工单指定占用`,
+          );
+        }
+        // Availability: on-hand minus reservations held by OTHER orders.
+        const bal = await cq<{ qty_on_hand: string; qty_reserved: string }>(client,
+          `SELECT qty_on_hand::text, qty_reserved::text FROM inventory_balances
+           WHERE warehouse_id = $1 AND material_id = $2 AND lot_id = $3
+             AND stock_status = 'available'`,
+          [wo.warehouseId, item.materialId, entry.lotId],
+        );
+        const ownResv = await cq<{ s: string }>(client,
+          `SELECT COALESCE(SUM(qty),0)::text AS s FROM inventory_reservations
+           WHERE source_doc_type = 'work_order' AND source_doc_id = $1
+             AND lot_id = $2 AND status = 'active'`,
+          [picking.workOrderId, entry.lotId],
+        );
+        const available =
+          num(bal[0]?.qty_on_hand) - num(bal[0]?.qty_reserved) + num(ownResv[0]?.s);
+        if (available + 0.0001 < num(item.qtyRequested)) {
+          throw new BadRequestException(
+            `批次 ${lots[0].lot_no} 可用量 ${available.toFixed(4)} 不足领料量 ${item.qtyRequested}`,
+          );
+        }
+        // Move the reservation if the designated lot differs from the
+        // release-time FEFO recommendation.
+        if (item.lotRecommendedId && item.lotRecommendedId !== entry.lotId) {
+          const old = await cq<{ qty: string }>(client,
+            `SELECT qty::text FROM inventory_reservations
+             WHERE source_doc_type = 'work_order' AND source_doc_id = $1
+               AND lot_id = $2 AND status = 'active'`,
+            [picking.workOrderId, item.lotRecommendedId],
+          );
+          for (const r of old) {
+            await cq(client,
+              `UPDATE inventory_balances SET qty_reserved = GREATEST(qty_reserved - $3, 0)
+               WHERE warehouse_id = $1 AND material_id = $2 AND lot_id = $4
+                 AND stock_status = 'available'`,
+              [wo.warehouseId, item.materialId, r.qty, item.lotRecommendedId],
+            );
+          }
+          await cq(client,
+            `UPDATE inventory_reservations SET status = 'released', updated_at = now()
+             WHERE source_doc_type = 'work_order' AND source_doc_id = $1
+               AND lot_id = $2 AND status = 'active'`,
+            [picking.workOrderId, item.lotRecommendedId],
+          );
+        }
+        const alreadyReserved = await cq<{ c: string }>(client,
+          `SELECT COUNT(*)::text AS c FROM inventory_reservations
+           WHERE source_doc_type = 'work_order' AND source_doc_id = $1
+             AND lot_id = $2 AND status = 'active'`,
+          [picking.workOrderId, entry.lotId],
+        );
+        if (Number(alreadyReserved[0]?.c ?? 0) === 0) {
+          await cq(client,
+            `INSERT INTO inventory_reservations (warehouse_id, material_id,
+               lot_id, qty, source_doc_type, source_doc_id, status)
+             VALUES ($1,$2,$3,$4,'work_order',$5,'active')`,
+            [wo.warehouseId, item.materialId, entry.lotId, item.qtyRequested, picking.workOrderId],
+          );
+          await cq(client,
+            `UPDATE inventory_balances SET qty_reserved = qty_reserved + $3
+             WHERE warehouse_id = $1 AND material_id = $2 AND lot_id = $4
+               AND stock_status = 'available'`,
+            [wo.warehouseId, item.materialId, item.qtyRequested, entry.lotId],
+          );
+        }
+        await cq(client,
+          `UPDATE work_order_picking_items SET designated_lot_id = $2 WHERE id = $1`,
+          [entry.itemId, entry.lotId],
+        );
+      }
+    });
+    void userId;
+    return this.getPicking(pickingId);
+  }
+
+  /**
+   * Trial picking approval: approval IS the deduction (no signed-upload
+   * gate). Every line must carry a PMC-designated lot; glue/solvent lines
+   * (materials with a minimum package unit) deduct rounded UP to whole
+   * packages. Theoretical and deducted quantities are both kept on the
+   * line. Negative stock is a hard block via the balance check +
+   * applyTxn's own guard.
+   */
+  async approvePicking(
+    pickingId: string,
+    userId: string | null,
+  ): Promise<PickingSheet> {
+    const picking = await this.getPicking(pickingId);
+    if (picking.status === 'confirmed') {
+      throw new ConflictException('领料表已审核确认');
+    }
+    const wo = await this.getWorkOrder(picking.workOrderId, false);
+    if (!wo.warehouseId) throw new BadRequestException('工单未指定发料仓库');
+    await this.db.transaction(async (client) => {
+      for (const item of picking.items) {
+        const theoretical = num(item.qtyRequested);
+        if (theoretical <= 0) continue;
+        // Trial flow: approval deducts ONLY from PMC-designated lots —
+        // the FEFO recommendation is a hint, never a substitute.
+        const lotId = item.designatedLotId;
+        if (!lotId) {
+          throw new BadRequestException(
+            `物料 ${item.materialCode ?? item.materialName ?? ''} 未指定批次/卷号，PMC 指定后才可审核`,
+          );
+        }
+        const mat = await cq<{ min_package_qty: string | null; base_unit: string }>(client,
+          `SELECT min_package_qty::text, base_unit FROM materials WHERE id = $1`,
+          [item.materialId],
+        );
+        const pkg = num(mat[0]?.min_package_qty);
+        const deducted =
+          pkg > 0 ? Math.ceil(theoretical / pkg - 1e-9) * pkg : theoretical;
+        const bal = await cq<{ qty_on_hand: string }>(client,
+          `SELECT qty_on_hand::text FROM inventory_balances
+           WHERE warehouse_id = $1 AND material_id = $2 AND lot_id = $3
+             AND stock_status = 'available'`,
+          [wo.warehouseId, item.materialId, lotId],
+        );
+        if (!bal[0] || num(bal[0].qty_on_hand) + 0.0001 < deducted) {
+          throw new BadRequestException(
+            `物料 ${item.materialCode ?? ''} 指定批次库存不足：需扣 ${round4(deducted)}，在库 ${bal[0]?.qty_on_hand ?? '0'}`,
+          );
+        }
+        await this.inventory.applyTxn(client, {
+          txnType: 'production_issue',
+          warehouseId: wo.warehouseId!,
+          materialId: item.materialId,
+          lotId,
+          qty: String(-deducted),
+          uom: item.uom,
+          sourceDocType: 'work_order_picking',
+          sourceDocNo: picking.pickingNo,
+          actorId: userId ?? '',
+        });
+        await cq(client,
+          `UPDATE work_order_picking_items
+           SET qty_issued = $2, qty_theoretical = $3, qty_deducted = $2,
+               package_qty = $4, lot_actual_id = $5
+           WHERE id = $1`,
+          [item.id, round4(deducted), round4(theoretical), pkg > 0 ? String(pkg) : null, lotId],
+        );
+        await cq(client,
+          `UPDATE inventory_reservations SET status = 'issued', updated_at = now()
+           WHERE source_doc_type = 'work_order' AND source_doc_id = $1 AND lot_id = $2
+             AND status = 'active'`,
+          [picking.workOrderId, lotId],
+        );
+        await cq(client,
+          `UPDATE inventory_balances SET qty_reserved = GREATEST(qty_reserved - $3, 0)
+           WHERE warehouse_id = $1 AND material_id = $2 AND lot_id = $4
+             AND stock_status = 'available'`,
+          [wo.warehouseId, item.materialId, item.qtyRequested, lotId],
+        );
+      }
+      await cq(client,
+        `UPDATE work_order_picking SET status = 'confirmed', confirmed_by = $2,
+           confirmed_at = now(), updated_at = now() WHERE id = $1`,
+        [pickingId, userId],
+      );
+      await cq(client,
         `UPDATE work_orders SET status = 'in_production',
            actual_start_date = COALESCE(actual_start_date, CURRENT_DATE),
            updated_at = now() WHERE id = $1`,

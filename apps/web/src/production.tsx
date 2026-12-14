@@ -16,6 +16,7 @@ import {
   message,
 } from 'antd';
 import {
+  approvePicking,
   completeWorkOrder,
   confirmPicking,
   createBom,
@@ -25,8 +26,13 @@ import {
   createRouting,
   createWorkCenter,
   createWorkOrder,
+  createTrialWorkOrder,
+  designatePicking,
+  downloadPickingPdf,
   fetchBoms,
   fetchEquipment,
+  fetchGlueProducts,
+  fetchLots,
   fetchMaterials,
   fetchMixBatches,
   fetchRecipes,
@@ -41,11 +47,12 @@ import {
   signedUploadPicking,
   uploadAttachment,
   type BomView,
+  type LotView,
   type RecipeView,
   type RoutingView,
   type WorkOrderView,
 } from './api';
-import type { DeliveryWarehouse, Material } from '@nexora/shared';
+import type { DeliveryWarehouse, GlueProduct, Material } from '@nexora/shared';
 
 const STATUS_COLORS: Record<string, string> = {
   draft: 'default',
@@ -70,6 +77,13 @@ export function ProductionPage() {
   const [centers, setCenters] = useState<Array<Record<string, unknown>>>([]);
   const [equipment, setEquipment] = useState<Array<Record<string, unknown>>>([]);
   const [mixes, setMixes] = useState<Array<Record<string, unknown>>>([]);
+  // Trial version (2026-12-15): glue-rule work orders + PMC designation.
+  const [glueProducts, setGlueProducts] = useState<GlueProduct[]>([]);
+  const [lots, setLots] = useState<LotView[]>([]);
+  const [trialOpen, setTrialOpen] = useState(false);
+  const [trialForm] = Form.useForm();
+  const [designateMap, setDesignateMap] = useState<Record<string, string>>({});
+
   const [bomOpen, setBomOpen] = useState(false);
   const [recipeOpen, setRecipeOpen] = useState(false);
   const [woOpen, setWoOpen] = useState(false);
@@ -99,6 +113,8 @@ export function ProductionPage() {
       fetchEquipment().catch(() => []),
       fetchMixBatches().catch(() => []),
     ]);
+    fetchGlueProducts().then(setGlueProducts).catch(() => undefined);
+    fetchLots().then((p) => setLots(p.list)).catch(() => undefined);
     if (m) setMaterials(m.list);
     setWarehouses(w);
     setBoms(b);
@@ -177,6 +193,9 @@ export function ProductionPage() {
                   <Button type="primary" onClick={() => setWoOpen(true)}>
                     新建工单
                   </Button>
+                  <Button onClick={() => setTrialOpen(true)}>
+                    新建试行工单（卷装PP胶水规则）
+                  </Button>
                 </Space>
                 <Table<WorkOrderView>
                   rowKey="id"
@@ -197,6 +216,31 @@ export function ProductionPage() {
                             { title: '领料量', dataIndex: 'qtyRequested' },
                             { title: '损耗系数', dataIndex: 'lossFactor' },
                             { title: '推荐批次', dataIndex: 'lotRecommendedNo' },
+                            {
+                              title: 'PMC 指定批次/卷号',
+                              width: 190,
+                              render: (_, item) =>
+                                order.picking!.status === 'confirmed' ? (
+                                  (item.designatedLotNo ?? item.lotActualId ?? '—')
+                                ) : (
+                                  <Select
+                                    allowClear
+                                    style={{ width: 180 }}
+                                    placeholder="选择批次/卷号"
+                                    value={
+                                      designateMap[item.id] ?? item.designatedLotId ?? undefined
+                                    }
+                                    options={lots
+                                      .filter((l) => l.materialId === item.materialId)
+                                      .map((l) => ({ value: l.id, label: l.lotNo }))}
+                                    onChange={(v) =>
+                                      setDesignateMap((prev) => ({ ...prev, [item.id]: v }))
+                                    }
+                                  />
+                                ),
+                            },
+                            { title: '理论量', dataIndex: 'qtyTheoretical' },
+                            { title: '扣账量', dataIndex: 'qtyDeducted' },
                             { title: '已领', dataIndex: 'qtyIssued' },
                             { title: '退料', dataIndex: 'returnQty' },
                             { title: '单位', dataIndex: 'uom' },
@@ -283,6 +327,59 @@ export function ProductionPage() {
                             }
                           >
                             生成计划表
+                          </Button>
+                          <Button
+                            size="small"
+                            disabled={
+                              !order.picking || order.picking.status === 'confirmed'
+                            }
+                            onClick={() => {
+                              const items = (order.picking?.items ?? [])
+                                .filter(
+                                  (i) => designateMap[i.id] ?? i.designatedLotId,
+                                )
+                                .map((i) => ({
+                                  itemId: i.id,
+                                  lotId: (designateMap[i.id] ?? i.designatedLotId) as string,
+                                }));
+                              if (items.length === 0) {
+                                message.warning('先为领料行选择指定批次/卷号');
+                                return;
+                              }
+                              void run(
+                                () => designatePicking(order.picking!.id, items),
+                                '批次/卷号已指定并占用',
+                              );
+                            }}
+                          >
+                            保存指定（PMC）
+                          </Button>
+                          <Button
+                            size="small"
+                            type="primary"
+                            disabled={
+                              !order.picking || order.picking.status === 'confirmed'
+                            }
+                            onClick={() =>
+                              void run(
+                                () => approvePicking(order.picking!.id),
+                                '领料审核通过，库存已扣账',
+                              )
+                            }
+                          >
+                            领料审核（扣账）
+                          </Button>
+                          <Button
+                            size="small"
+                            disabled={!order.picking}
+                            onClick={() =>
+                              void downloadPickingPdf(
+                                order.picking!.id,
+                                order.picking!.pickingNo,
+                              )
+                            }
+                          >
+                            领料表 PDF
                           </Button>
                           <Button
                             size="small"
@@ -475,6 +572,88 @@ export function ProductionPage() {
           },
         ]}
       />
+
+      <Modal
+        title="新建试行工单（卷装 PP · 胶水计算规则倒推用料）"
+        open={trialOpen}
+        onCancel={() => setTrialOpen(false)}
+        onOk={async () => {
+          const v = await trialForm.validateFields();
+          try {
+            const result = await createTrialWorkOrder({
+              productCode: v.productCode,
+              clothType: v.clothType,
+              rcPercent: String(v.rcPercent),
+              meters: String(v.meters),
+              warehouseId: v.warehouseId,
+            });
+            message.success(
+              `试行工单 ${result.workOrder.moNo} 已创建：用胶量 ${result.glueTotalKg} kg，共 ${result.lines.length} 行用料`,
+            );
+            setTrialOpen(false);
+            await reload();
+          } catch (err) {
+            message.error(err instanceof Error ? err.message : '创建失败');
+          }
+        }}
+      >
+        <Form form={trialForm} layout="vertical">
+          <Form.Item name="productCode" label="产品" rules={[{ required: true }]}>
+            <Select
+              options={glueProducts.map((p) => ({
+                value: p.code,
+                label: `${p.code}（胶系 ${p.glueSystemName}，固型份 ${p.solidContent}）`,
+              }))}
+              onChange={() => {
+                trialForm.setFieldsValue({ clothType: undefined, rcPercent: undefined });
+              }}
+            />
+          </Form.Item>
+          <Form.Item
+            noStyle
+            shouldUpdate={(prev, cur) => prev.productCode !== cur.productCode}
+          >
+            {({ getFieldValue }) => {
+              const product = glueProducts.find((p) => p.code === getFieldValue('productCode'));
+              const cloths = [...new Set((product?.variants ?? []).map((x) => x.clothType))];
+              return (
+                <Form.Item name="clothType" label="布种" rules={[{ required: true }]}>
+                  <Select options={cloths.map((c) => ({ value: c, label: c }))} />
+                </Form.Item>
+              );
+            }}
+          </Form.Item>
+          <Form.Item
+            noStyle
+            shouldUpdate={(prev, cur) =>
+              prev.productCode !== cur.productCode || prev.clothType !== cur.clothType
+            }
+          >
+            {({ getFieldValue }) => {
+              const product = glueProducts.find((p) => p.code === getFieldValue('productCode'));
+              const rcs = (product?.variants ?? []).filter(
+                (x) => x.clothType === getFieldValue('clothType'),
+              );
+              return (
+                <Form.Item name="rcPercent" label="含胶量 RC（%）" rules={[{ required: true }]}>
+                  <Select
+                    options={rcs.map((x) => ({
+                      value: Number(x.rcPercent),
+                      label: `${x.rcPercent}%`,
+                    }))}
+                  />
+                </Form.Item>
+              );
+            }}
+          </Form.Item>
+          <Form.Item name="meters" label="生产米数" rules={[{ required: true }]}>
+            <InputNumber min={0} style={{ width: '100%' }} placeholder="如 1000" />
+          </Form.Item>
+          <Form.Item name="warehouseId" label="发料仓库" rules={[{ required: true }]}>
+            <Select options={warehouseOptions} />
+          </Form.Item>
+        </Form>
+      </Modal>
 
       <Modal
         title="新建工单"

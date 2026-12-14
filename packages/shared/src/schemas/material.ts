@@ -201,6 +201,9 @@ export const materialSchema = z.object({
   procurementConversionFactor: z.string().nullable(),
   productionConversionFactor: z.string().nullable(),
   packageSpec: z.string().nullable(),
+  /** Trial version: smallest packaging unit (kg per drum/bottle) used to
+   * round picking deductions up to whole packages for glue/solvent lines. */
+  minPackageQty: z.string().nullable(),
   isStockManaged: z.boolean(),
   isMrp: z.boolean(),
   isBomAllowed: z.boolean(),
@@ -256,6 +259,11 @@ const materialWriteFields = {
   procurementConversionFactor: factorString.optional(),
   productionConversionFactor: factorString.optional(),
   packageSpec: z.string().trim().max(100).optional(),
+  minPackageQty: quantityString.optional(),
+  /** Secret: the original factory's own material number. Write-only on the
+   * normal material payloads — never returned by material reads; the value
+   * is exposed only through the permission-gated mapping endpoint. */
+  originalFactoryNo: z.string().trim().max(100).optional(),
   isStockManaged: z.boolean().optional(),
   isMrp: z.boolean().optional(),
   isBomAllowed: z.boolean().optional(),

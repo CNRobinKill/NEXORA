@@ -19,6 +19,7 @@ import {
   type CreateMaterialGroupRequest,
   type CreateMaterialRequest,
   type Material,
+  type MaterialAttributeField,
   type MaterialDuplicateCheckResult,
   type MaterialGroup,
   type Paginated,
@@ -57,6 +58,7 @@ interface MaterialRow {
   procurement_conversion_factor: string | null;
   production_conversion_factor: string | null;
   package_spec: string | null;
+  min_package_qty: string | null;
   is_stock_managed: boolean;
   is_mrp: boolean;
   is_bom_allowed: boolean;
@@ -131,6 +133,7 @@ const MAT_COLUMNS = `m.id, m.material_code, m.material_name, m.spec_model, m.man
   m.incomplete, m.special_flags, m.remarks, m.base_unit, m.procurement_unit, m.production_unit,
   m.procurement_conversion_factor::text AS procurement_conversion_factor,
   m.production_conversion_factor::text AS production_conversion_factor, m.package_spec,
+  m.min_package_qty::text AS min_package_qty,
   m.is_stock_managed, m.is_mrp, m.is_bom_allowed, m.is_batch_managed, m.is_serial_managed,
   m.is_quality_inspection, m.is_asset, m.default_warehouse_id, w.name AS warehouse_name,
   m.safety_stock::text AS safety_stock, m.min_stock::text AS min_stock,
@@ -165,6 +168,7 @@ function toMaterial(row: MaterialRow, warnings: string[] = []): Material {
     procurementConversionFactor: row.procurement_conversion_factor,
     productionConversionFactor: row.production_conversion_factor,
     packageSpec: row.package_spec,
+    minPackageQty: row.min_package_qty,
     isStockManaged: row.is_stock_managed,
     isMrp: row.is_mrp,
     isBomAllowed: row.is_bom_allowed,
@@ -242,7 +246,7 @@ const VALUE_FIELDS = [
   'materialName', 'specModel', 'manufacturerModel', 'manufacturerId', 'purchaseCategory',
   'materialGroupId', 'materialType', 'sourceType', 'specialFlags', 'remarks',
   'baseUnit', 'procurementUnit', 'productionUnit', 'procurementConversionFactor',
-  'productionConversionFactor', 'packageSpec', 'isStockManaged', 'isMrp', 'isBomAllowed',
+  'productionConversionFactor', 'packageSpec', 'minPackageQty', 'isStockManaged', 'isMrp', 'isBomAllowed',
   'isBatchManaged', 'isSerialManaged', 'isQualityInspection', 'isAsset',
   'defaultWarehouseId', 'safetyStock', 'minStock', 'maxStock', 'shelfLifeDays',
   'storageCondition', 'defaultSupplierId', 'leadTimeDays', 'moq', 'orderMultiple',
@@ -282,6 +286,7 @@ const FIELD_TO_COLUMN: Record<string, string> = {
   procurementConversionFactor: 'procurement_conversion_factor',
   productionConversionFactor: 'production_conversion_factor',
   packageSpec: 'package_spec',
+  minPackageQty: 'min_package_qty',
   isStockManaged: 'is_stock_managed',
   isMrp: 'is_mrp',
   isBomAllowed: 'is_bom_allowed',
@@ -530,6 +535,56 @@ export class MaterialsService {
   }
 
   /**
+   * Trial version: attribute field set for a material group — drives both
+   * the material form (which fields appear) and create/update validation.
+   */
+  async listAttributeFields(groupId?: string): Promise<MaterialAttributeField[]> {
+    const rows = await this.db.query<Record<string, unknown>>(
+      groupId
+        ? `SELECT * FROM material_attribute_fields WHERE material_group_id = $1 ORDER BY sort_order, label`
+        : `SELECT * FROM material_attribute_fields ORDER BY category, sort_order, label`,
+      groupId ? [groupId] : [],
+    );
+    return rows.map((r) => ({
+      id: String(r.id),
+      materialGroupId: (r.material_group_id as string) ?? null,
+      category: String(r.category),
+      fieldKey: String(r.field_key),
+      label: String(r.label),
+      fieldType: String(r.field_type),
+      required: Boolean(r.required),
+      sortOrder: Number(r.sort_order),
+    }));
+  }
+
+  /**
+   * The original factory material number is a secret (Robin 2026-12-15):
+   * it is stored on the material but ONLY reachable through this method,
+   * behind the dedicated material:view-original-no permission (enforced in
+   * the controller). Normal material reads never select the column.
+   */
+  async getOriginalFactoryNo(
+    id: string,
+    actorId: string,
+  ): Promise<{ materialId: string; materialCode: string; originalFactoryNo: string | null }> {
+    const row = await this.db.queryOne<{
+      material_code: string;
+      original_factory_no: string | null;
+    }>(
+      `SELECT material_code, original_factory_no FROM materials
+       WHERE id = $1 AND deleted_at IS NULL`,
+      [id],
+    );
+    if (!row) throw new NotFoundException(`material not found: ${id}`);
+    await this.audit.record({
+      actorId, actorType: 'user', action: PERMISSIONS.MATERIAL_VIEW_ORIGINAL_NO,
+      entity: 'material', entityId: id, before: null,
+      after: { viewed: true },
+    });
+    return { materialId: id, materialCode: row.material_code, originalFactoryNo: row.original_factory_no };
+  }
+
+  /**
    * Gate used by PR/PO creation: a document line may reference an ACTIVE
    * material, or a DRAFT one (the quick-create carve-out of design §五 —
    * the line is then flagged 未启用 via the live status). Any other status
@@ -664,6 +719,31 @@ export class MaterialsService {
       if (!found) problems.push('默认仓库不存在');
     }
 
+    // Category/group attribute field set (trial version 2026-12-15): the
+    // fields a category shows on the material form live in
+    // material_attribute_fields; required ones are enforced here so the
+    // rule holds for API callers too, not just the form. Quick-create
+    // drafts skip them like the other conditional-required checks.
+    if (!quickCreate && values.materialGroupId) {
+      const fields = await this.db.query<{
+        field_key: string;
+        label: string;
+        required: boolean;
+      }>(
+        `SELECT field_key, label, required FROM material_attribute_fields
+         WHERE material_group_id = $1 ORDER BY sort_order`,
+        [values.materialGroupId],
+      );
+      const attrs = (values.attributes ?? {}) as Record<string, unknown>;
+      for (const f of fields) {
+        if (!f.required) continue;
+        const v = attrs[f.field_key];
+        if (v === undefined || v === null || String(v).trim() === '') {
+          problems.push(`属性「${f.label}」必填（该类别建档要求）`);
+        }
+      }
+    }
+
     // Conflict rules — always hard blocks (design §五).
     const category = values.purchaseCategory;
     if (category === 'service' && (values.isStockManaged || values.isBomAllowed || values.isBatchManaged)) {
@@ -756,6 +836,7 @@ export class MaterialsService {
       procurementConversionFactor: parsed.procurementConversionFactor ?? null,
       productionConversionFactor: parsed.productionConversionFactor ?? null,
       packageSpec: parsed.packageSpec ?? null,
+      minPackageQty: parsed.minPackageQty ?? null,
       isStockManaged: parsed.isStockManaged ?? profile.default_is_stock_managed,
       isMrp: parsed.isMrp ?? profile.default_is_mrp,
       isBomAllowed: parsed.isBomAllowed ?? profile.default_is_bom_allowed,
@@ -845,6 +926,12 @@ export class MaterialsService {
       );
       const id = inserted.rows[0]?.id;
       if (!id) throw new BadRequestException('material creation failed');
+      // Trial-version columns kept out of the big INSERT above: minimum
+      // package unit + the restricted original factory number (write-only).
+      await client.query(
+        `UPDATE materials SET min_package_qty = $2, original_factory_no = $3 WHERE id = $1`,
+        [id, values.minPackageQty ?? null, parsed.originalFactoryNo ?? null],
+      );
       return id;
     });
 
@@ -910,6 +997,21 @@ export class MaterialsService {
       if ((parsed as any)[field] !== undefined) patch[field] = (parsed as any)[field];
     }
     const merged: MaterialValues = { ...before, ...patch };
+
+    // Restricted original factory number: write-only, applied directly and
+    // never echoed back in the material DTO (see getOriginalFactoryNo).
+    if (parsed.originalFactoryNo !== undefined) {
+      await this.db.query(
+        `UPDATE materials SET original_factory_no = $2, updated_at = now()
+         WHERE id = $1 AND deleted_at IS NULL`,
+        [id, parsed.originalFactoryNo ?? null],
+      );
+      await this.audit.record({
+        actorId, actorType: 'user', action: PERMISSIONS.MATERIAL_EDIT,
+        entity: 'material', entityId: id, before: null,
+        after: { applied: 'original-factory-no-updated' },
+      });
+    }
 
     if (current.status === 'draft') {
       if (parsed.disable) throw new BadRequestException('草稿物料请直接删除，不需要停用审批');

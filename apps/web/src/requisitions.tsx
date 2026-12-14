@@ -358,8 +358,6 @@ function PurchaseRequisitionCreatePage({
                           productName: material?.materialName ?? d.productName,
                           specGrade: material?.specModel ?? d.specGrade,
                           unit: material?.procurementUnit ?? material?.baseUnit ?? d.unit,
-                          manufacturerId: material?.manufacturerId ?? d.manufacturerId,
-                          manufacturerName: material?.manufacturerName ?? d.manufacturerName,
                         })
                       }
                     />
@@ -379,19 +377,8 @@ function PurchaseRequisitionCreatePage({
                     <Input value={d.specGrade} onChange={(e) => patch({ specGrade: e.target.value })} />
                   </Form.Item>
                 </Col>
-                <Col xs={24} sm={12} lg={6}>
-                  <Form.Item label="制造工厂">
-                    <ArchiveSelect
-                      kind="manufacturer"
-                      value={d.manufacturerId}
-                      placeholder="选择或快速建档"
-                      style={{ width: '100%' }}
-                      onChange={(id, record) =>
-                        patch({ manufacturerId: id, manufacturerName: record?.name ?? '' })
-                      }
-                    />
-                  </Form.Item>
-                </Col>
+                {/* 试行版（2026-12-15）：请购不填制造工厂——制造工厂是采购订单行
+                    上按供应商×物料历史决定的属性，请购阶段不出现该字段。 */}
                 <Col xs={24} sm={6} lg={4}>
                   <Form.Item label="请购数量" required>
                     <Input value={d.quantity} onChange={(e) => patch({ quantity: e.target.value })} />
@@ -461,7 +448,6 @@ function PurchaseRequisitionCreatePage({
               ),
             },
             { title: '规格型号/等级', width: 140, render: (_, item) => item.specGrade || '—' },
-            { title: '制造工厂', width: 160, render: (_, item) => item.manufacturerName || '—' },
             {
               title: '请购数量',
               width: 110,
@@ -644,12 +630,6 @@ function PurchaseRequisitionDetailPage({
                 title: '规格型号/等级',
                 dataIndex: 'specGrade',
                 width: 140,
-                render: (v: string | null) => v ?? '—',
-              },
-              {
-                title: '制造工厂',
-                dataIndex: 'manufacturerName',
-                width: 150,
                 render: (v: string | null) => v ?? '—',
               },
               {

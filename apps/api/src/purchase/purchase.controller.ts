@@ -36,12 +36,14 @@ import {
   type EnterpriseEntity,
   type Manufacturer,
   type Material,
+  type MaterialAttributeField,
   type MaterialDuplicateCheckResult,
   type MaterialGroup,
   type OptionType,
   type Paginated,
   type PaginationQuery,
   type PurchaseCategoryProfile,
+  type PurchaseHistoryCombo,
   type PurchaseOrder,
   type PurchaseOrderListItem,
   type PurchaseRequisition,
@@ -86,6 +88,21 @@ export class PurchaseOrdersController {
   @RequirePermissions(PERMISSIONS.PURCHASE_VIEW)
   async list(@Query() query: PaginationQuery): Promise<Paginated<PurchaseOrderListItem>> {
     return this.purchaseOrdersService.list(query);
+  }
+
+  /**
+   * Trial version: supplier × material × manufacturer combinations seen in
+   * purchase history — selecting any one of the three on the PO form pulls
+   * the other two from these combos.
+   */
+  @Get('history-combos')
+  @RequirePermissions(PERMISSIONS.PURCHASE_VIEW)
+  async historyCombos(
+    @Query('supplierId') supplierId?: string,
+    @Query('materialId') materialId?: string,
+    @Query('manufacturerId') manufacturerId?: string,
+  ): Promise<PurchaseHistoryCombo[]> {
+    return this.purchaseOrdersService.historyCombos({ supplierId, materialId, manufacturerId });
   }
 
   @Get(':id')
@@ -449,10 +466,32 @@ export class MaterialsController {
     return this.materialsService.list(query);
   }
 
+  /** Trial version: category attribute field set driving the material form. */
+  @Get('attribute-fields')
+  @RequirePermissions(PERMISSIONS.MATERIAL_VIEW)
+  async attributeFields(
+    @Query('groupId') groupId?: string,
+  ): Promise<MaterialAttributeField[]> {
+    return this.materialsService.listAttributeFields(groupId);
+  }
+
   @Get(':id')
   @RequirePermissions(PERMISSIONS.MATERIAL_VIEW)
   async getById(@Param('id') id: string): Promise<Material> {
     return this.materialsService.getById(id);
+  }
+
+  /**
+   * Secret mapping view: the original factory material number. Gated by its
+   * own permission code and audit-logged on every read.
+   */
+  @Get(':id/original-factory-no')
+  @RequirePermissions(PERMISSIONS.MATERIAL_VIEW_ORIGINAL_NO)
+  async originalFactoryNo(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+  ): Promise<{ materialId: string; materialCode: string; originalFactoryNo: string | null }> {
+    return this.materialsService.getOriginalFactoryNo(id, req.user.id);
   }
 
   @Post()

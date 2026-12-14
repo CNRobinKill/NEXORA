@@ -622,6 +622,12 @@ export interface PickingItem {
   qtyIssued: string;
   returnQty: string;
   uom: string;
+  /** Trial version: PMC-designated lot/roll and the approval deduction. */
+  designatedLotId: string | null;
+  designatedLotNo: string | null;
+  qtyTheoretical: string | null;
+  qtyDeducted: string | null;
+  packageQty: string | null;
 }
 
 export const createWorkOrderRequestSchema = z.object({
@@ -1244,4 +1250,100 @@ export interface WorkOrderCost {
     amount: string;
     priceSource: string;
   }>;
+}
+
+// ---------- Trial version (2026-12-15): roll-PP glue rules, PMC, picking approval ----------
+
+export interface GlueVariant {
+  id: string;
+  clothType: string;
+  basisWeightG: string;
+  rcPercent: string;
+}
+
+export interface GlueRecipeItem {
+  seq: number;
+  materialName: string;
+  batchQty: string;
+}
+
+export interface GlueProduct {
+  id: string;
+  code: string;
+  name: string;
+  glueSystemName: string;
+  solidContent: string;
+  widthM: string;
+  version: number;
+  status: string;
+  variants: GlueVariant[];
+  recipeItems: GlueRecipeItem[];
+  recipeTotal: string;
+}
+
+export const createTrialWorkOrderRequestSchema = z.object({
+  productCode: z.string().trim().min(1).max(64),
+  clothType: z.string().trim().min(1).max(32),
+  rcPercent: qty,
+  meters: qty,
+  warehouseId: uuid,
+  planStartDate: z.string().trim().max(10).optional().nullable(),
+  planEndDate: z.string().trim().max(10).optional().nullable(),
+  salesOrderRef: optText,
+});
+export type CreateTrialWorkOrderRequest = z.infer<typeof createTrialWorkOrderRequestSchema>;
+
+export interface TrialWorkOrderLine {
+  materialId: string;
+  materialCode: string | null;
+  materialName: string;
+  kind: 'glass_cloth' | 'recipe';
+  qty: string;
+  qtySecondary: string | null;
+  secondaryUom: string | null;
+  uom: string;
+}
+
+export const designatePickingRequestSchema = z.object({
+  items: z.array(
+    z.object({
+      itemId: uuid,
+      lotId: uuid,
+    }),
+  ).min(1),
+});
+export type DesignatePickingRequest = z.infer<typeof designatePickingRequestSchema>;
+
+export interface MaterialAttributeField {
+  id: string;
+  materialGroupId: string | null;
+  category: string;
+  fieldKey: string;
+  label: string;
+  fieldType: string;
+  required: boolean;
+  sortOrder: number;
+}
+
+export interface TrialWorkOrderResult {
+  workOrder: WorkOrder;
+  productCode: string;
+  clothType: string;
+  rcPercent: string;
+  meters: string;
+  glueTotalKg: string;
+  ruleVersion: number;
+  lines: TrialWorkOrderLine[];
+}
+
+export interface PurchaseHistoryCombo {
+  supplierId: string | null;
+  supplierName: string | null;
+  materialId: string | null;
+  materialCode: string | null;
+  materialName: string;
+  manufacturerId: string | null;
+  manufacturerName: string | null;
+  lastOrderDate: string | null;
+  orderCount: number;
 }

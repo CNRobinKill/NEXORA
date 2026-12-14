@@ -7,6 +7,9 @@ import { ALL_PERMISSION_CODES, BUYER_DEFAULT, PERMISSIONS } from '@nexora/shared
  * future AI service account all speak the same permission language (§8).
  */
 const PERMISSION_NAMES: Record<string, string> = {
+  'material:view-original-no': '查看原厂物料编号（保密）',
+  'picking:approve': '领料审核（审核即扣账）',
+  'picking:designate': 'PMC 指定批次/卷号',
   'user:read': '查看用户',
   'user:create': '创建用户',
   'user:update': '修改用户',
@@ -473,11 +476,26 @@ export const STD_VERSION_ROLE_GRANTS = [
 ] as const;
 
 /** Every one-time role grant, applied in order by MigrationService. */
+/** One-time grants for the trial version (2026-12-15). */
+export const TRIAL_VERSION_ROLE_GRANTS = [
+  {
+    key: '20261215_trial_purchase_role',
+    roleCode: 'purchase',
+    codes: ['material:view-original-no', 'picking:approve', 'picking:designate'],
+  },
+  {
+    key: '20261215_trial_warehouse_role',
+    roleCode: 'warehouse',
+    codes: ['picking:approve', 'picking:designate'],
+  },
+] as const;
+
 export const ONE_TIME_ROLE_GRANTS = [
   PURCHASE_ROLE_NEW_CODES_GRANT,
   ...ENTERPRISE_BILLING_ROLE_GRANTS,
   ...MATERIAL_ROLE_GRANTS,
   ...STD_VERSION_ROLE_GRANTS,
+  ...TRIAL_VERSION_ROLE_GRANTS,
 ] as const;
 
 export interface PermissionSeed {

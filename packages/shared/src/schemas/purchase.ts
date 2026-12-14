@@ -321,6 +321,10 @@ export const purchaseOrderItemSchema = z.object({
   materialId: z.string().uuid().nullable(),
   materialCode: z.string().nullable(),
   materialStatus: z.string().nullable(),
+  /** Manufacturer of this line's goods (trial version: a PO-line attribute,
+   * NOT a requisition or material-master attribute). */
+  manufacturerId: z.string().uuid().nullable(),
+  manufacturerName: z.string().nullable(),
   /** Receiving progress (batch 3): received / accepted / stocked quantities. */
   receivedQty: z.string().default('0.0000'),
   acceptedQty: z.string().default('0.0000'),
@@ -386,6 +390,8 @@ export const createPurchaseOrderItemRequestSchema = z.object({
   sourcePrItemId: z.string().uuid().optional(),
   /** Material master-data link (design 2026-12-14): active or draft materials only. */
   materialId: z.string().uuid().optional(),
+  manufacturerId: z.string().uuid().optional(),
+  manufacturerName: z.string().trim().max(200).optional(),
 });
 export type CreatePurchaseOrderItemRequest = z.infer<typeof createPurchaseOrderItemRequestSchema>;
 

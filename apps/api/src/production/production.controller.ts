@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, Param, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Param, Post, Req, StreamableFile } from '@nestjs/common';
 import {
   PERMISSIONS,
   completeWorkOrderRequestSchema,
@@ -11,16 +11,20 @@ import {
   createShiftReportRequestSchema,
   createWorkCenterRequestSchema,
   createWorkOrderRequestSchema,
+  createTrialWorkOrderRequestSchema,
+  designatePickingRequestSchema,
   modifyPickingRequestSchema,
   type Bom,
   type Equipment,
   type GenealogyEntry,
+  type GlueProduct,
   type MixBatch,
   type PickingSheet,
   type PlanSheet,
   type ProcessRecord,
   type Recipe,
   type Routing,
+  type TrialWorkOrderResult,
   type WorkCenter,
   type WorkOrder,
 } from '@nexora/shared';
@@ -28,6 +32,7 @@ import { z } from 'zod';
 import { RequirePermissions } from '../auth/decorators';
 import type { AuthenticatedRequest } from '../auth/auth.types';
 import { ProductionService } from './production.service';
+import { PickingPdfService } from './picking-pdf.service';
 
 const qtyBody = z.object({ qty: z.string().trim().min(1) });
 const signedBody = z.object({ attachmentId: z.string().uuid() });
@@ -201,6 +206,21 @@ export class WorkOrdersController {
     );
   }
 
+  /** Trial version: glue-rule work order (product + cloth + RC + meters). */
+  @Post('trial')
+  @RequirePermissions(PERMISSIONS.WORKORDER_CREATE)
+  createTrial(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: unknown,
+    @Headers('idempotency-key') idem?: string,
+  ): Promise<TrialWorkOrderResult> {
+    return this.service.createTrialWorkOrder(
+      createTrialWorkOrderRequestSchema.parse(body),
+      req.user.id,
+      idem,
+    );
+  }
+
   @Post(':id/release')
   @RequirePermissions(PERMISSIONS.WORKORDER_RELEASE)
   release(
@@ -251,14 +271,64 @@ export class WorkOrdersController {
   }
 }
 
+@Controller('glue-products')
+export class GlueProductsController {
+  constructor(private readonly service: ProductionService) {}
+
+  @Get()
+  @RequirePermissions(PERMISSIONS.WORKORDER_VIEW)
+  list(): Promise<GlueProduct[]> {
+    return this.service.listGlueProducts();
+  }
+}
+
 @Controller('picking')
 export class PickingController {
-  constructor(private readonly service: ProductionService) {}
+  constructor(
+    private readonly service: ProductionService,
+    private readonly pickingPdf: PickingPdfService,
+  ) {}
 
   @Get(':id')
   @RequirePermissions(PERMISSIONS.PICKING_VIEW)
   get(@Param('id') id: string): Promise<PickingSheet> {
     return this.service.getPicking(id);
+  }
+
+  /** Server-generated PDF of the picking sheet (internal codes only). */
+  @Get(':id/pdf')
+  @RequirePermissions(PERMISSIONS.PICKING_VIEW)
+  async pdf(@Param('id') id: string): Promise<StreamableFile> {
+    const { filename, buffer } = await this.pickingPdf.pickingPdf(id);
+    return new StreamableFile(buffer, {
+      type: 'application/pdf',
+      disposition: `attachment; filename="${filename}"`,
+    });
+  }
+
+  /** Trial version, small PMC: designate lot / roll number per line. */
+  @Post(':id/designate')
+  @RequirePermissions(PERMISSIONS.PICKING_DESIGNATE)
+  designate(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ): Promise<PickingSheet> {
+    return this.service.designatePicking(
+      id,
+      designatePickingRequestSchema.parse(body),
+      req.user.id,
+    );
+  }
+
+  /** Trial version: approval deducts stock directly. */
+  @Post(':id/approve')
+  @RequirePermissions(PERMISSIONS.PICKING_APPROVE)
+  approve(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+  ): Promise<PickingSheet> {
+    return this.service.approvePicking(id, req.user.id);
   }
 
   @Post(':id/modify')

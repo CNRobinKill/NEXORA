@@ -54,6 +54,16 @@ export class GoodsReceiptsController {
   ): Promise<GoodsReceipt> {
     return this.service.acceptReceipt(id, body, req.user.id);
   }
+
+  /** Trial version: register receipt → stock in directly, no inspection. */
+  @Post(':id/direct-stock-in')
+  @RequirePermissions(PERMISSIONS.RECEIPT_ACCEPT)
+  async directStockIn(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+  ): Promise<GoodsReceipt> {
+    return this.service.directStockIn(id, req.user.id);
+  }
 }
 
 @Controller('purchase-returns')

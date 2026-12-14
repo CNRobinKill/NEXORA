@@ -110,9 +110,38 @@ export class MigrationService implements OnModuleInit {
     await this.seedPurchaseMasterData();
     await this.seedDictionaries();
     await this.seedMaterialMasterData();
+    await this.seedTrialAttributeFields();
     await this.syncAdminRolePermissions();
     await this.applyOneTimeRoleGrants();
     await this.seedAdmin();
+  }
+
+  /**
+   * Trial version (2026-12-15): category attribute field sets. The glass
+   * cloth group requires 等级 (grade) and 布种 (cloth type); glue/chemical
+   * groups deliberately get NO grade field — fields not in the set are
+   * neither shown on the form nor validated. Insert-only, keyed on
+   * (group, field_key).
+   */
+  private async seedTrialAttributeFields(): Promise<void> {
+    const gb = await this.db.queryOne<{ id: string }>(
+      `SELECT id FROM material_groups WHERE category = 'raw_material' AND code = 'GB'`,
+    );
+    if (gb) {
+      const fields = [
+        { key: 'grade', label: '等级', required: true, sort: 1 },
+        { key: 'cloth_type', label: '布种', required: true, sort: 2 },
+      ];
+      for (const f of fields) {
+        await this.db.query(
+          `INSERT INTO material_attribute_fields
+             (material_group_id, category, field_key, label, required, sort_order)
+           VALUES ($1, 'raw_material', $2, $3, $4, $5)
+           ON CONFLICT (material_group_id, field_key) DO NOTHING`,
+          [gb.id, f.key, f.label, f.required, f.sort],
+        );
+      }
+    }
   }
 
   /**

@@ -6,6 +6,7 @@ import {
   BomsController,
   EquipmentController,
   GenealogyController,
+  GlueProductsController,
   MixBatchesController,
   PickingController,
   ProcessRecordsController,
@@ -16,6 +17,7 @@ import {
   WorkOrdersController,
 } from './production.controller';
 import { ProductionService } from './production.service';
+import { PickingPdfService } from './picking-pdf.service';
 
 @Module({
   imports: [DatabaseModule, FoundationModule, InventoryModule],
@@ -26,13 +28,14 @@ import { ProductionService } from './production.service';
     EquipmentController,
     RoutingsController,
     WorkOrdersController,
+    GlueProductsController,
     PickingController,
     MixBatchesController,
     ProcessRecordsController,
     ShiftReportsController,
     GenealogyController,
   ],
-  providers: [ProductionService],
+  providers: [ProductionService, PickingPdfService],
   exports: [ProductionService],
 })
 export class ProductionModule {}

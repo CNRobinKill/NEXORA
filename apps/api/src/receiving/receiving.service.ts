@@ -136,6 +136,40 @@ export class ReceivingService {
     return this.getReceipt(id);
   }
 
+  /**
+   * Trial version (Robin 2026-12-15): receiving registers and stocks in
+   * directly — no inspection gate. Implemented as a full-acceptance pass
+   * through the exact same posting path as acceptReceipt (lot flips to
+   * passed, purchase_in transaction, PO received/accepted/stocked
+   * write-back, price history), so balances and ledgers stay identical in
+   * shape to the standard flow. The inspection path remains available for
+   * the standard flow; trial receipts simply never walk it.
+   */
+  async directStockIn(id: string, actorId: string): Promise<GoodsReceipt> {
+    const receipt = await this.getReceipt(id);
+    if (receipt.status === 'stocked') {
+      throw new BadRequestException('收货单已入库');
+    }
+    const result = await this.acceptReceipt(
+      id,
+      {
+        items: receipt.items.map((i) => ({
+          itemId: i.id,
+          acceptedQty: i.qtyReceived,
+          rejectedQty: '0',
+          rejectReason: null,
+        })),
+      } as AcceptGoodsReceiptRequest,
+      actorId,
+    );
+    await this.audit.record({
+      actorId, actorType: 'user', action: 'goods_receipt.direct_stock_in',
+      entity: 'goods_receipt', entityId: id, before: { status: receipt.status },
+      after: { status: result.status, mode: 'trial_direct' },
+    });
+    return result;
+  }
+
   async getReceipt(id: string): Promise<GoodsReceipt> {
     const head = await this.db.queryOne<Record<string, unknown>>(
       `SELECT r.*, po.po_no FROM goods_receipts r JOIN purchase_orders po ON po.id = r.po_id

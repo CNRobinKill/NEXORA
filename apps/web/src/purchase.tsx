@@ -28,6 +28,7 @@ import {
   sumMoney,
   type AvailablePrLine,
   type CreatePurchaseOrderRequest,
+  type PurchaseHistoryCombo,
   type PurchaseOrder,
   type PurchaseOrderListItem,
 } from '@nexora/shared';
@@ -37,6 +38,7 @@ import {
   downloadPurchaseOrderPdf,
   fetchAllEnterpriseEntities,
   fetchAvailablePrLines,
+  fetchPurchaseHistoryCombos,
   fetchPurchaseOrder,
   fetchPurchaseOrders,
   submitPurchaseOrder,
@@ -273,6 +275,9 @@ interface ItemDraft {
   unit: string;
   unitPriceTaxIncluded: string;
   lineDeliveryDate: string;
+  /** Manufacturer of this line (trial version: PO-line attribute). */
+  manufacturerId?: string;
+  manufacturerName?: string;
   /** Set when this line was picked from an approved purchase requisition. */
   sourcePrItemId?: string;
   sourcePrNo?: string;
@@ -324,6 +329,10 @@ function PurchaseOrderCreatePage({
   // when no entity is active (or the list cannot be loaded).
   const [activeEntityName, setActiveEntityName] = useState<string | null>(null);
 
+  // Trial version: supplier × material × manufacturer history linkage —
+  // selecting any one of the three offers the other two from past orders.
+  const [historyCombos, setHistoryCombos] = useState<PurchaseHistoryCombo[]>([]);
+
   const [items, setItems] = useState<ItemDraft[]>([]);
   // TableEditor pattern (design 2026-12-06 §1): inputs live in the editor
   // area above the read-only items table; the draft is the editor's model.
@@ -338,6 +347,32 @@ function PurchaseOrderCreatePage({
       .then((d) => setActiveEntityName(d.list.find((e) => e.isActive)?.name ?? null))
       .catch(() => undefined);
   }, []);
+
+  // Refresh history combos whenever any of the three linked dimensions in
+  // the header / current editor row changes.
+  const draftMaterialId = itemDraft.materialId;
+  const draftManufacturerId = itemDraft.manufacturerId;
+  useEffect(() => {
+    if (!supplierId && !draftMaterialId && !draftManufacturerId) {
+      setHistoryCombos([]);
+      return;
+    }
+    let cancelled = false;
+    fetchPurchaseHistoryCombos({
+      supplierId,
+      materialId: draftMaterialId,
+      manufacturerId: draftManufacturerId,
+    })
+      .then((rows) => {
+        if (!cancelled) setHistoryCombos(rows);
+      })
+      .catch(() => {
+        if (!cancelled) setHistoryCombos([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [supplierId, draftMaterialId, draftManufacturerId]);
 
   const onSelectSupplier = (id: string | undefined, record?: unknown) => {
     setSupplierId(id);
@@ -503,6 +538,8 @@ function PurchaseOrderCreatePage({
           unitPriceTaxIncluded: item.unitPriceTaxIncluded || '0',
           lineDeliveryDate: item.lineDeliveryDate || expectedDeliveryDate || undefined,
           sourcePrItemId: item.sourcePrItemId,
+          manufacturerId: item.manufacturerId,
+          manufacturerName: item.manufacturerName || undefined,
         })),
     };
     setSubmitting(true);
@@ -769,6 +806,55 @@ function PurchaseOrderCreatePage({
                           specGrade: material?.specModel ?? d.specGrade,
                           unit: material?.procurementUnit ?? material?.baseUnit ?? d.unit,
                         })
+                      }
+                    />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} sm={12} lg={8}>
+                  <Form.Item label="历史购买组合（选供应商/物料/制造工厂任一项后带出）">
+                    <Select
+                      allowClear
+                      placeholder={
+                        historyCombos.length > 0
+                          ? '从历史组合中选择，自动带出另外两项'
+                          : '暂无匹配的历史组合'
+                      }
+                      style={{ width: '100%' }}
+                      options={historyCombos.map((c, idx) => ({
+                        value: String(idx),
+                        label: `${c.supplierName ?? '—'} · ${c.materialName} · ${c.manufacturerName ?? '—'}（${c.orderCount} 单）`,
+                      }))}
+                      onChange={(v) => {
+                        if (v === undefined) return;
+                        const combo = historyCombos[Number(v)];
+                        if (!combo) return;
+                        patch({
+                          materialId: combo.materialId ?? undefined,
+                          materialCode: combo.materialCode ?? undefined,
+                          productName: combo.materialName,
+                          manufacturerId: combo.manufacturerId ?? undefined,
+                          manufacturerName: combo.manufacturerName ?? '',
+                        });
+                        if (combo.supplierId && combo.supplierId !== supplierId) {
+                          setSupplierId(combo.supplierId);
+                          setSeller((prev) => ({
+                            ...prev,
+                            name: combo.supplierName ?? prev.name,
+                          }));
+                        }
+                      }}
+                    />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} sm={12} lg={8}>
+                  <Form.Item label="制造工厂（可下拉新建）">
+                    <ArchiveSelect
+                      kind="manufacturer"
+                      value={d.manufacturerId}
+                      placeholder="选择或快速建档"
+                      style={{ width: '100%' }}
+                      onChange={(id, record) =>
+                        patch({ manufacturerId: id, manufacturerName: record?.name ?? '' })
                       }
                     />
                   </Form.Item>

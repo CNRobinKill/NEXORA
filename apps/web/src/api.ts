@@ -21,6 +21,7 @@ import type {
   LoginResponse,
   Manufacturer,
   Material,
+  MaterialAttributeField,
   MaterialDuplicateCheckResult,
   MaterialGroup,
   CreateMaterialGroupRequest,
@@ -1259,6 +1260,11 @@ export interface PickingItemView {
   qtyIssued: string;
   returnQty: string;
   uom: string;
+  designatedLotId: string | null;
+  designatedLotNo: string | null;
+  qtyTheoretical: string | null;
+  qtyDeducted: string | null;
+  packageQty: string | null;
 }
 
 export interface PickingView {
@@ -1644,4 +1650,80 @@ export async function calculateWorkOrderCost(
   return apiFetch(`/api/v1/work-order-costs/${workOrderId}/calculate`, {
     method: 'POST',
   });
+}
+
+// --------------------------------------------------------- trial version (2026-12-15)
+import type {
+  CreateTrialWorkOrderRequest,
+  GlueProduct,
+  PurchaseHistoryCombo,
+  TrialWorkOrderResult,
+} from '@nexora/shared';
+
+export async function fetchMaterialAttributeFields(
+  groupId?: string,
+): Promise<MaterialAttributeField[]> {
+  const q = groupId ? `?groupId=${encodeURIComponent(groupId)}` : '';
+  return apiFetch<MaterialAttributeField[]>(`/api/v1/materials/attribute-fields${q}`);
+}
+
+export async function fetchMaterialOriginalFactoryNo(
+  id: string,
+): Promise<{ materialId: string; materialCode: string; originalFactoryNo: string | null }> {
+  return apiFetch(`/api/v1/materials/${id}/original-factory-no`);
+}
+
+export async function fetchPurchaseHistoryCombos(params?: {
+  supplierId?: string;
+  materialId?: string;
+  manufacturerId?: string;
+}): Promise<PurchaseHistoryCombo[]> {
+  const q = new URLSearchParams();
+  if (params?.supplierId) q.set('supplierId', params.supplierId);
+  if (params?.materialId) q.set('materialId', params.materialId);
+  if (params?.manufacturerId) q.set('manufacturerId', params.manufacturerId);
+  const qs = q.toString();
+  return apiFetch<PurchaseHistoryCombo[]>(
+    `/api/v1/purchase-orders/history-combos${qs ? `?${qs}` : ''}`,
+  );
+}
+
+export async function directStockInReceipt(id: string): Promise<GoodsReceiptView> {
+  return apiFetch<GoodsReceiptView>(`/api/v1/goods-receipts/${id}/direct-stock-in`, {
+    method: 'POST',
+  });
+}
+
+export async function fetchGlueProducts(): Promise<GlueProduct[]> {
+  return apiFetch<GlueProduct[]>('/api/v1/glue-products');
+}
+
+export async function createTrialWorkOrder(
+  input: CreateTrialWorkOrderRequest,
+): Promise<TrialWorkOrderResult> {
+  return apiFetch<TrialWorkOrderResult>('/api/v1/work-orders/trial', {
+    method: 'POST',
+    headers: { 'Idempotency-Key': crypto.randomUUID() },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function designatePicking(
+  pickingId: string,
+  items: Array<{ itemId: string; lotId: string }>,
+): Promise<PickingView> {
+  return apiFetch<PickingView>(`/api/v1/picking/${pickingId}/designate`, {
+    method: 'POST',
+    body: JSON.stringify({ items }),
+  });
+}
+
+export async function approvePicking(pickingId: string): Promise<PickingView> {
+  return apiFetch<PickingView>(`/api/v1/picking/${pickingId}/approve`, {
+    method: 'POST',
+  });
+}
+
+export async function downloadPickingPdf(id: string, pickingNo: string): Promise<void> {
+  return downloadFile(`/api/v1/picking/${id}/pdf`, `${pickingNo}.pdf`);
 }
